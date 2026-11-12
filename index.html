@@ -1911,18 +1911,6 @@ function mapaAnuncios() {
   return m;
 }
 const anuncioProduto = a => candidatosMl({ item_id: a.item_id, title: a.titulo, sku: a.sku })[0] || null;
-/* frete que o vendedor pagou nos últimos pedidos do anúncio (média dos 3 mais recentes, por unidade) */
-function freteRecente(itemId) {
-  const v = [];
-  for (const o of ML.pedidos || []) {
-    if (!pedidoValido(o) || o.frete_vendedor == null) continue;
-    const it = (o.items || []).find(i => i.item_id === itemId);
-    if (it) v.push([o.date_created, Number(o.frete_vendedor) / Math.max(1, qtdLiquida(o, it))]);
-  }
-  v.sort((a, b) => b[0].localeCompare(a[0]));
-  const u = v.slice(0, 3);
-  return u.length ? Math.round(u.reduce((t, x) => t + x[1], 0) / u.length * 100) / 100 : null;
-}
 /* o que o ML diz para o produto: o anúncio ativo com pedido mais recente (preço, taxa e frete recente) */
 /* estoque que cada anúncio deve mostrar: o do site. Anúncios ligados do mesmo produto usam o mesmo estoque, então todos mostram o mesmo número */
 function cotaAnuncio(a) {
@@ -1935,17 +1923,27 @@ function cotaAnuncio(a) {
 }
 /* anúncios "irmãos": todos os anúncios (ativos ou pausados) do mesmo produto. No ML eles andam juntos: pausar, preço e estoque valem para todos */
 const irmaosAnuncio = a => { const p = anuncioProduto(a); if (!p) return [a]; const m = (mapaAnuncios()[p.id] || []).filter(x => !x.tem_variacoes); return m.some(x => x.item_id === a.item_id) ? m : [a, ...m]; };
-/* frete que o vendedor paga: o dos últimos pedidos do anúncio; se ele ainda não vendeu, o do anúncio irmão; depois, o das unidades em estoque */
+/* frete que o vendedor paga, tirado dos pedidos dos anúncios ligados (últimos 90 dias). O custo do envio no ML muda com o preço
+   (abaixo de R$ 79 o comprador paga o envio e o vendedor só um custo menor), então pedidos de quando o preço era outro não valem:
+   1º) pedidos no preço atual; 2º) se ainda não vendeu nesse preço, os pedidos dos últimos 30 dias; 3º) os 15 últimos; depois, o das unidades em estoque */
 function freteEstimado(a, p) {
-  const ids = new Set(irmaosAnuncio(a).map(x => x.item_id)), lim = new Date(Date.now() - 90 * 864e5).toISOString(), v = [];
+  const ids = new Set(irmaosAnuncio(a).map(x => x.item_id)), dia = 864e5, lim = new Date(Date.now() - 90 * dia).toISOString(),
+    lim30 = new Date(Date.now() - 30 * dia).toISOString(), preco = Number(a.preco), v = [];
   for (const o of ML.pedidos || []) {
     if (!pedidoValido(o) || o.frete_vendedor == null || o.date_created < lim) continue;
     const it = (o.items || []).find(i => ids.has(i.item_id));
-    if (it) v.push([o.date_created, Number(o.frete_vendedor) / Math.max(1, qtdLiquida(o, it))]);
+    if (it) v.push({ d: o.date_created, f: Number(o.frete_vendedor) / Math.max(1, qtdLiquida(o, it)), preco: Number(it.unit_price) });
   }
-  v.sort((x, y) => y[0].localeCompare(x[0]));
-  const u = v.slice(0, 15).map(x => x[1]).sort((x, y) => x - y);
-  if (u.length) { const m = u.length >> 1, med = u.length % 2 ? u[m] : (u[m - 1] + u[m]) / 2; return { v: Math.round(med * 100) / 100, origem: `mediana dos ${u.length} últimos pedidos dos anúncios ligados` }; }
+  v.sort((x, y) => y.d.localeCompare(x.d));
+  const mediana = (lista, desc) => {
+    const u = lista.slice(0, 15).map(x => x.f).sort((x, y) => x - y), m = u.length >> 1, med = u.length % 2 ? u[m] : (u[m - 1] + u[m]) / 2;
+    return { v: Math.round(med * 100) / 100, origem: `mediana dos ${u.length} ${desc}` };
+  };
+  const noPreco = preco > 0 ? v.filter(x => Math.abs(x.preco - preco) < 0.01) : [];
+  if (noPreco.length) return mediana(noPreco, `últimos pedidos no preço atual (${brl(preco)})`);
+  const recentes = v.filter(x => x.d >= lim30);
+  if (recentes.length) return mediana(recentes, 'pedidos dos últimos 30 dias dos anúncios ligados');
+  if (v.length) return mediana(v, 'últimos pedidos dos anúncios ligados');
   const us = p ? DB.estoque.filter(x => x.produto === p.id && x.status === 'avenda' && x.frete != null) : [];
   if (us.length) return { v: sum(us, x => x.frete) / us.length, origem: 'unidades em estoque' };
   return { v: 0, origem: 'sem dados' };
@@ -2019,7 +2017,7 @@ function aplicarAnuncios() {
   let mudou = 0; const precos = [];
   for (const [pid, as] of Object.entries(porProd)) {
     const a = [...as].sort((x, y) => (ult[y.item_id] || '').localeCompare(ult[x.item_id] || '') || x.preco - y.preco)[0];
-    const alvo = { venda: Number(a.preco), taxa: a.taxa_pct != null ? Math.round(Number(a.taxa_pct) * 1e5) / 1e5 : null, frete: freteRecente(a.item_id) };
+    const alvo = { venda: Number(a.preco), taxa: a.taxa_pct != null ? Math.round(Number(a.taxa_pct) * 1e5) / 1e5 : null, frete: (fe => fe.origem === 'sem dados' || fe.origem === 'unidades em estoque' ? null : fe.v)(freteEstimado(a, anuncioProduto(a))) };
     let n = 0, antes = null;
     for (const u of DB.estoque) {
       if (u.produto !== pid || u.status !== 'avenda') continue;
