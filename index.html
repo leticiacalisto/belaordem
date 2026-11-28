@@ -603,24 +603,17 @@ function statsProdutos() {
     }
   }
   for (const s of Object.values(m)) { if (s.disp > 0) Object.assign(s, s.est); delete s.est; }
-  /* Custo: o que você pagou nas compras de agora, não a média da vida toda.
-     Com estoque: média das unidades COMPRADAS que estão em estoque (bonificação, custo 0, não puxa a média para baixo).
-     Sem estoque: custo da última compra (mesma data e NF). Só bonificação: fica a média de antes. */
-  const bonif = u => norm(u.fornecedor).startsWith('bonifica');
-  const comp = {};
+  /* Custo: média das unidades EM ESTOQUE, contando as bonificações (custo 0): elas entram na negociação e baixam o custo de verdade.
+     Sem estoque: custo da última compra (mesma data e NF), em vez da média da vida toda. */
+  const ultima = {};
   for (const u of DB.estoque) {
-    if (!m[u.produto] || u.custo == null || bonif(u)) continue;
-    const c = comp[u.produto] = comp[u.produto] || { sc: 0, cc: 0, ult: null, us: 0, un: 0 };
-    if ((u.unid || 0) > 0) { c.sc += u.custo; c.cc++; }
+    if (!m[u.produto] || u.custo == null || norm(u.fornecedor).startsWith('bonifica')) continue;
+    const c = ultima[u.produto] = ultima[u.produto] || { k: null, s: 0, n: 0 };
     const k = `${u.dCompra || '0000-00-00'}|${u.nf || ''}`;   // sem data conta como a mais antiga
-    if (c.ult == null || k > c.ult) { c.ult = k; c.us = 0; c.un = 0; }
-    if (k === c.ult) { c.us += u.custo; c.un++; }
+    if (c.k == null || k > c.k) { c.k = k; c.s = 0; c.n = 0; }
+    if (k === c.k) { c.s += u.custo; c.n++; }
   }
-  for (const [pid, c] of Object.entries(comp)) {
-    const s = m[pid];
-    if (c.cc) { s.sc = c.sc; s.cc = c.cc; }
-    else if (c.un) { s.sc = c.us / c.un; s.cc = 1; }
-  }
+  for (const [pid, s] of Object.entries(m)) if (!(s.disp > 0) && ultima[pid]?.n) { s.sc = ultima[pid].s / ultima[pid].n; s.cc = 1; }
   return m;
 }
 function statsVF() {
@@ -3088,7 +3081,7 @@ function modalVendasXml(arquivos) {
   }
   if (!notas.length) return erro(falhas.length === 1 ? `${falhas[0]} não parece o XML de uma NF-e.` : 'Nenhum dos arquivos parece o XML de uma NF-e.');
   const so = x => String(x || '').replace(/\D/g, '');
-  const achar = it => produtoPorEan(it.ean) || DB.produtos.find(p => norm(p.nome) === norm(it.nome)) || null;
+  const achar = it => acharProdutoXml(it);
   const linhas = notas.flatMap((nota, ni) => nota.itens.map(it => linhaVendaXml(it, ni, nota, achar(it))));
   const corpo = `<div class="info"><b>${plural(notas.length, 'nota lida', 'notas lidas')}</b> · ${plural(linhas.length, 'item', 'itens')}. Confira, ajuste o que precisar e desmarque o que não quer lançar. Linhas em vermelho não têm produto correspondente.${falhas.length ? `<br>Arquivos ignorados (não são NF-e): ${falhas.map(esc).join(', ')}` : ''}</div>
   <div class="form-grid"><div class="f full"><span class="lbl">Canal</span><div class="seg"><label><input type="radio" name="vx-canal" value="ml" checked><span>Mercado Livre</span></label><label><input type="radio" name="vx-canal" value="fisica"><span>Venda física (cliente = destinatário da nota)</span></label></div></div></div>
@@ -3274,6 +3267,13 @@ function produtoPorEan(ean) {
 const ignorarItemNota = (nome, ean) => (DB.config.ignorarNotas || []).some(k => norm(nome).includes(norm(k))) || (!!ean && (DB.config.ignorarEan || []).some(e => soEan(e) === soEan(ean)));
 /* Lê o XML da NF-e (nfeProc ou NFe): fornecedor, número, data e itens com custo unitário
    (produtos + frete + seguro + outras despesas − desconto, dividido pela quantidade). */
+/* "DR GOOD HAIR 60 GOMAS FINI LOTE: DRGH26232" -> nome "DR GOOD HAIR 60 GOMAS FINI", lote "DRGH26232" */
+const RE_LOTE = /\s*[-–|]?\s*\bLOTE\b\s*[:.\-]?\s*([A-Za-z0-9][A-Za-z0-9\-\/.]*)/i;
+function separarLote(nome) {
+  const m = String(nome || '').match(RE_LOTE);
+  return { nome: String(nome || '').replace(RE_LOTE, '').replace(/\s{2,}/g, ' ').trim(), lote: m ? m[1].replace(/[.\-]+$/, '') : null };
+}
+const nomeSemLote = n => separarLote(n).nome;
 function lerNFe(texto) {
   const doc = new DOMParser().parseFromString(texto, 'application/xml');
   const inf = doc.getElementsByTagNameNS('*', 'infNFe')[0];
@@ -3286,14 +3286,15 @@ function lerNFe(texto) {
     const qtd = n(pr, 'qCom') || 1;
     const total = n(pr, 'vProd') + n(pr, 'vFrete') + n(pr, 'vSeg') + n(pr, 'vOutro') - n(pr, 'vDesc');
     const ean = [t(pr, 'cEAN'), t(pr, 'cEANTrib')].find(x => /^\d{8,14}$/.test(x)) || '';
-    const base = { nome: t(pr, 'xProd'), ean, ncm: t(pr, 'NCM'), custo: total / qtd, valorUn: (n(pr, 'vProd') - n(pr, 'vDesc')) / qtd };
+    const sl = separarLote(t(pr, 'xProd'));
+    const base = { nome: sl.nome, ean, ncm: t(pr, 'NCM'), custo: total / qtd, valorUn: (n(pr, 'vProd') - n(pr, 'vDesc')) / qtd };
     // rastreabilidade (<rastro>): número do lote e validade; uma nota pode ter vários lotes no mesmo item
     const rastros = [...det.getElementsByTagNameNS('*', 'rastro')].map(r => ({ lote: t(r, 'nLote') || null, q: n(r, 'qLote'), validade: t(r, 'dVal') || null }));
     if (rastros.length > 1 && Math.abs(rastros.reduce((a, r) => a + r.q, 0) - qtd) < 0.5) {
       return rastros.map(r => ({ ...base, qtd: Math.max(1, Math.round(r.q)), lote: r.lote, validade: r.validade || t(det, 'dVal') || null }));
     }
     const r0 = rastros[0];
-    return [{ ...base, qtd: Math.max(1, Math.round(qtd)), lote: r0?.lote || null, validade: r0?.validade || t(det, 'dVal') || null }];
+    return [{ ...base, qtd: Math.max(1, Math.round(qtd)), lote: r0?.lote || sl.lote || null, validade: r0?.validade || t(det, 'dVal') || null }];
   });
   const dest = inf.getElementsByTagNameNS('*', 'dest')[0];
   return { chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''), cliente: t(dest, 'xNome'), fornecedor: t(emit, 'xNome'), nf: t(ide, 'nNF'), data: (t(ide, 'dhEmi') || t(ide, 'dEmi')).slice(0, 10), itens };
@@ -3304,13 +3305,13 @@ function listaSemProdutoNota(sem, onde) {
   const nomes = [...new Map(sem.map(it => [it.ean || norm(it.nome), it])).values()];
   return `<div class="info" id="nf-sem"><b>${plural(nomes.length, 'produto da nota não está cadastrado', 'produtos da nota não estão cadastrados')}</b>${onde === 'compra' ? ' (linhas em vermelho)' : ''}. Crie com um clique${onde === 'compra' ? ' ou, se já existir com outro nome, escolha na lista da linha' : ''}.
     ${nomes.length > 1 ? `<div style="margin:8px 0 4px"><button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="todos">${ic('plus', 16)} Criar todos os que faltam</button></div>` : ''}
-    <div style="display:grid;gap:6px;margin-top:6px">${sem.map((it, k) => nomes.includes(it) ? `<div data-semk="${k}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>• ${esc(it.nome)}${it.ean ? ` · EAN ${esc(it.ean)}` : ''}${it.ncm ? ` · NCM ${esc(it.ncm)}` : ''}</span><button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="${k}">${ic('plus', 16)} Criar produto</button></div>` : '').join('')}</div></div>`;
+    <div style="display:grid;gap:6px;margin-top:6px">${sem.map((it, k) => nomes.includes(it) ? `<div data-semk="${k}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>• ${esc(it.nome)}${it.ean ? ` · EAN ${esc(it.ean)}` : ''}${it.ncm ? ` · NCM ${esc(it.ncm)}` : ''}</span><span style="display:flex;gap:6px;flex-wrap:wrap">${(pp => pp ? `<button type="button" class="btn btn-sm btn-soft" data-action="vincularProdNota" data-onde="${onde}" data-k="${k}" data-prod="${esc(pp.id)}" title="Guarda o EAN da nota neste produto: nas próximas notas ele é achado sozinho">É o mesmo que "${esc(pp.nome.slice(0, 34))}"</button>` : '')(produtoParecido(it))}<button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="${k}">${ic('plus', 16)} Criar produto</button></span></div>` : '').join('')}</div></div>`;
 }
 /* Cria o produto com os dados da nota: nome, EAN, NCM, próximo SKU livre e o fabricante, se o nome trouxer um já conhecido */
 function criarProdutoDaNota(it) {
   const ja = acharProdutoXml(it); if (ja) return { p: ja, novo: false };
   const fab = DB.config.fabricantes.find(x => x && norm(it.nome).includes(norm(x))) || null;
-  const p = { id: uid(), nome: String(it.nome || '').trim().slice(0, 120), sku: Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1, fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
+  const p = { id: uid(), nome: nomeSemLote(it.nome).slice(0, 120), sku: Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1, fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
   DB.produtos.push(p);
   return { p, novo: true };
 }
@@ -3319,7 +3320,7 @@ function importarNFe(texto) {
   if (nfe) nfe.itens = nfe.itens.filter(i => !ignorarItemNota(i.nome, i.ean) || produtoPorEan(i.ean));
   if (!nfe || !nfe.itens.length) return erro('Este arquivo não parece o XML de uma NF-e.');
   const so = x => String(x || '').replace(/\D/g, '');
-  const achar = it => produtoPorEan(it.ean) || DB.produtos.find(p => norm(p.nome) === norm(it.nome)) || null;
+  const achar = it => acharProdutoXml(it);
   const forn = DB.config.fornecedores.find(f => norm(nfe.fornecedor).includes(norm(f)) || norm(f).includes(norm(nfe.fornecedor))) || nfe.fornecedor;
   $('#mc-forn').value = forn;
   $('#mc-nf').value = nfe.nf;
@@ -3357,7 +3358,7 @@ function analisarNotasCompra(arquivos) {
     if (vistas.has(id)) continue;
     vistas.add(id);
     const forn = DB.config.fornecedores.find(f => mesmoForn(nfe.fornecedor, f)) || nfe.fornecedor;
-    const itens = nfe.itens.map(it => ({ ...it, prod: produtoPorEan(it.ean) || DB.produtos.find(p => norm(p.nome) === norm(it.nome)) || null }))
+    const itens = nfe.itens.map(it => ({ ...it, prod: acharProdutoXml(it) }))
       .filter(i => i.prod || !ignorarItemNota(i.nome, i.ean));
     const total = itens.filter(i => i.prod).reduce((t, i) => t + i.qtd, 0);
     const doMesmoNf = DB.estoque.filter(u => (nfe.chave && u.nfCompra === nfe.chave) || (nfNum(u.nf) && nfNum(u.nf) === nfNum(nfe.nf) && mesmoForn(u.fornecedor, forn)));
@@ -3383,7 +3384,23 @@ const NOTA_ESTADOS = {
 };
 
 /* Cadastro guiado dos produtos de NF-e que não existem no site: um por vez, com confirmação de cada um. */
-const acharProdutoXml = it => produtoPorEan(it.ean) || DB.produtos.find(p => norm(p.nome) === norm(it.nome)) || null;
+const acharProdutoXml = it => produtoPorEan(it.ean) || DB.produtos.find(p => norm(nomeSemLote(p.nome)) === norm(nomeSemLote(it.nome))) || null;
+/* Produto parecido pelo nome (mesmas palavras), para não criar duplicado quando a nota escreve o nome diferente */
+function produtoParecido(it) {
+  const stop = new Set(['de', 'da', 'do', 'com', 'sem', 'e', 'em', 'un', 'und', 'c', 'cx', 'para']);
+  const tk = t => new Set(norm(nomeSemLote(t)).split(/[^a-z0-9]+/).filter(w => w.length > 1 && !stop.has(w)));
+  const a = tk(it.nome); if (a.size < 2) return null;
+  let melhor = null, nota = 0;
+  for (const p of DB.produtos) {
+    if (soEan(p.ean) && soEan(it.ean) && soEan(p.ean) === soEan(it.ean)) return p;
+    const b = tk(p.nome), inter = [...a].filter(w => b.has(w)).length, sc = inter / Math.max(a.size, b.size);
+    // números (peso, quantidade) precisam bater: "30 gomas" não é "60 gomas"
+    const nums = x => [...x].filter(w => /\d/.test(w)).sort().join(' ');
+    if (nums(a) && nums(b) && nums(a) !== nums(b)) continue;
+    if (sc > nota) { nota = sc; melhor = p; }
+  }
+  return nota >= 0.6 ? melhor : null;
+}
 
 function abrirCadastroXml(f) {
   while (f.i < f.fila.length && acharProdutoXml(f.fila[f.i])) f.i++;   // já cadastrado por fora
@@ -3978,6 +3995,19 @@ const ACOES = {
   },
   escolherXml: () => $('#arquivo-nfe').click(),
   escolherXmlCompras: () => $('#arquivos-nfe-compra').click(),
+  vincularProdNota: el => {
+    const onde = el.dataset.onde, lista = onde === 'compra' ? MC_SEM : (MODAL?.faltantes || []), it = lista[+el.dataset.k];
+    const p = DB.produtos.find(x => x.id === el.dataset.prod); if (!it || !p) return;
+    if (!el.dataset.conf) { el.dataset.conf = '1'; el.classList.remove('btn-soft'); el.classList.add('btn-dark'); el.textContent = `Confirmar: é "${p.nome.slice(0, 34)}"`; return; }
+    if (it.ean && soEan(p.ean) !== soEan(it.ean) && !(p.eanAlt || []).some(e => soEan(e) === soEan(it.ean))) { if (!p.ean) p.ean = it.ean; else p.eanAlt = [...(p.eanAlt || []), it.ean]; }
+    salvar();
+    toast(it.ean ? `EAN ${it.ean} guardado em "${p.nome.slice(0, 40)}": nas próximas notas ele é achado sozinho` : 'Produto escolhido');
+    if (onde === 'notas') { modalNotasCompra(MODAL.arquivosCompra); return; }
+    const tr = $('#mc-linhas')?.children[it.linha];
+    if (tr) { tr.classList.remove('mc-pend'); tr.querySelector('.mc-prod').value = labelProduto(p); preencherLinhaCompra(tr); atualizarMargemCompra(tr); }
+    const li = document.querySelector(`[data-semk="${el.dataset.k}"]`);
+    if (li) li.innerHTML = `<span>✓ ${esc(it.nome)} → ${esc(p.nome)}</span><span class="chip c-green">vinculado pelo EAN</span>`;
+  },
   criarProdNota: el => {
     const onde = el.dataset.onde, lista = onde === 'compra' ? MC_SEM : (MODAL?.faltantes || []);
     const ks = el.dataset.k === 'todos' ? lista.map((_, k) => k).filter(k => !acharProdutoXml(lista[k])) : [+el.dataset.k];
