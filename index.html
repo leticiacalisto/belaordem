@@ -3364,12 +3364,18 @@ function analisarNotasCompra(arquivos) {
     const doMesmoNf = DB.estoque.filter(u => (nfe.chave && u.nfCompra === nfe.chave) || (nfNum(u.nf) && nfNum(u.nf) === nfNum(nfe.nf) && mesmoForn(u.fornecedor, forn)));
     const outroForn = !doMesmoNf.length && nfNum(nfe.nf) && DB.estoque.some(u => nfNum(u.nf) === nfNum(nfe.nf));
     const semProd = itens.filter(i => !i.prod);
+    // quanto falta de cada item: o que a nota tem do produto menos as unidades já lançadas com esta NF
+    const resta = {};
+    for (const i of itens) if (i.prod) resta[i.prod.id] = (resta[i.prod.id] ?? -doMesmoNf.filter(u => u.produto === i.prod.id).length) + i.qtd;
+    for (const i of itens) { if (!i.prod) { i.falta = 0; continue; } const r = Math.max(0, resta[i.prod.id]); i.falta = Math.min(i.qtd, r); resta[i.prod.id] -= i.falta; }
+    const faltaUn = itens.reduce((t, i) => t + i.falta, 0);
     let estado = 'faltando';
-    if (total && doMesmoNf.length >= total) estado = 'lancada';   // total 0 = nenhum produto reconhecido: não é "já lançada"
+    if (total && !faltaUn && !semProd.length) estado = 'lancada';   // total 0 = nenhum produto reconhecido: não é "já lançada"
+    else if (doMesmoNf.length && !faltaUn) estado = 'semprod';      // o lançado está completo; só falta cadastrar produto
     else if (doMesmoNf.length) estado = 'parcial';
     else if (outroForn) estado = 'talvez';
     else if (semProd.length) estado = 'semprod';
-    notas.push({ nfe, forn, itens, total, lancadas: doMesmoNf.length, semProd, estado, valor: itens.reduce((t, i) => t + i.custo * i.qtd, 0) });
+    notas.push({ nfe, forn, itens, total, faltaUn, lancadas: doMesmoNf.length, semProd, estado, valor: itens.reduce((t, i) => t + i.custo * i.qtd, 0) });
   }
   notas.sort((a, b) => (a.nfe.data || '').localeCompare(b.nfe.data || ''));
   return { notas, invalidos };
@@ -3377,7 +3383,7 @@ function analisarNotasCompra(arquivos) {
 
 const NOTA_ESTADOS = {
   lancada: ['c-green', 'Já lançada', false],
-  parcial: ['c-orange', 'Lançada pela metade: revise à mão', false],
+  parcial: ['c-orange', 'Lançada pela metade: lança só o que falta', true],
   talvez: ['c-orange', 'Mesmo nº de NF em outro fornecedor: revise', false],
   semprod: ['c-red', 'Falta cadastrar produto', false],
   faltando: ['c-yellow', 'Não lançada', true],
@@ -3441,7 +3447,7 @@ function modalNotasCompra(arquivos) {
     <span class="hint">As não lançadas entram no estoque com o custo da nota (frete e desconto já rateados). Venda, taxa e frete vêm da última compra do mesmo produto, e a taxa padrão se não houver. Baixe um backup antes de aplicar.</span></div>
   <div class="table-wrap livre" style="margin-top:12px;max-height:46vh;overflow:auto"><table><thead><tr><th></th><th>Data</th><th>NF</th><th>Fornecedor</th><th class="num">Unid.</th><th class="num">Total</th><th>Situação</th></tr></thead><tbody>
   ${notas.map((n, k) => { const [cor, txt, marcavel] = NOTA_ESTADOS[n.estado];
-    return `<tr><td><input type="checkbox" class="nc-inc" data-k="${k}" ${marcavel ? 'checked' : 'disabled'} aria-label="Lançar"></td><td>${fdata(n.nfe.data)}</td><td>${esc(n.nfe.nf || '—')}</td><td>${esc(n.forn)}</td><td class="num">${n.estado === 'parcial' ? `${n.lancadas}/${n.total}` : n.total}</td><td class="num">${brl(n.valor)}</td><td><span class="chip ${cor}">${txt}</span></td></tr>`; }).join('') || vazioLinha(7, 'Nenhuma nota válida.')}
+    return `<tr><td><input type="checkbox" class="nc-inc" data-k="${k}" ${marcavel ? 'checked' : 'disabled'} aria-label="Lançar"></td><td>${fdata(n.nfe.data)}</td><td>${esc(n.nfe.nf || '—')}</td><td>${esc(n.forn)}</td><td class="num">${n.estado === 'parcial' ? `faltam ${n.faltaUn} de ${n.total}` : n.total}</td><td class="num">${brl(n.valor)}</td><td><span class="chip ${cor}">${txt}</span></td></tr>`; }).join('') || vazioLinha(7, 'Nenhuma nota válida.')}
   </tbody></table></div>
   ${faltantes.length ? `<div style="margin-top:12px">${listaSemProdutoNota(faltantes, 'notas')}</div>` : ''}`;
   abrirModal({
@@ -3456,7 +3462,7 @@ function modalNotasCompra(arquivos) {
         for (const it of n.itens) {
           if (!it.prod) continue;
           const ult = DB.estoque.filter(i => i.produto === it.prod.id).sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || ''))[0];
-          for (let j = 0; j < it.qtd; j++) {
+          for (let j = 0; j < (it.falta ?? it.qtd); j++) {   // nota pela metade: só as unidades que faltam
             DB.estoque.push({ id: uid(), produto: it.prod.id, custo: Math.round(it.custo * 100) / 100, venda: ult?.venda ?? null, taxa: ult?.taxa ?? DB.config.taxaPadrao, frete: ult?.frete ?? null,
               status: 'avenda', unid: 1, dVenda: null, validade: it.validade, lote: it.lote || null, fornecedor: n.forn, nf: n.nfe.nf || null, nfCompra: n.nfe.chave || null, vendaFisica: null, dCompra: n.nfe.data || hojeISO() });
             un++;
