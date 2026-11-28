@@ -542,12 +542,12 @@ function salvar() {
     armazenamentoOk = true;
     el.className = 'save-status';
     el.textContent = 'Salvo neste navegador';
-    agendarNuvem();
   } catch (e) {
     armazenamentoOk = false;
     el.className = 'save-status erro';
-    el.textContent = 'Não foi possível salvar — baixe um backup';
+    el.textContent = 'Sem espaço neste navegador: salvando só na nuvem';
   }
+  agendarNuvem();
 }
 function commit(msg) { salvar(); render(); if (msg) toast(msg); try { agendarResumoEmpresa(); } catch (e) { /* ainda não carregou */ } }
 
@@ -1125,7 +1125,7 @@ function vVendas() {
   const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis">
     <div class="kpi"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(fat)}</div><div class="kpi-s">${plural(itens.length, 'unidade', 'unidades')}</div></div>
     <div class="kpi"><div class="kpi-l">Lucro</div><div class="kpi-v">${brl(luc)}</div><div class="kpi-s">margem ${pct(fat ? luc / fat : null)}</div></div>
-    <div class="kpi"><div class="kpi-l">Taxas ML</div><div class="kpi-v">${brl(sum(itens, i => (i.venda || 0) * (i.taxa || 0)))}</div></div>
+    <div class="kpi"><div class="kpi-l">Taxas ML</div><div class="kpi-v">${brl(sum(itens, i => (i.venda || 0) * (i.taxa || 0)))}</div><div class="kpi-s">tarifa + parcelamento${(n => n ? ` · ${n} estimada(s) até a fatura do ML` : '')(itens.filter(i => i.mlEst).length)}</div></div>
     <div class="kpi"><div class="kpi-l">Fretes</div><div class="kpi-v">${brl(sum(itens, i => i.frete))}</div></div></div></div>`;
   const toolbar = `<div class="toolbar">${campoBusca('ven-q', 'vendas.q', U.q, 'Buscar produto ou cliente...')}
     ${select('vendas.periodo', U.periodo, [...meses.map(m => [m, nomeMes(m)]), ...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período')}
@@ -2346,6 +2346,7 @@ function aplicarLinhasML(marcados) {
           vinc += us.length;
         }
       }
+  alinharUnidadesML();
   return { novas, vinc, novas_boni };
 }
 
@@ -2407,13 +2408,14 @@ function pendencias() {
   if (conferenciaPendente()) add('media', 'Conferência de estoque da semana', DB.config.ultimaConferencia ? `Última conferência em ${fdata(DB.config.ultimaConferencia)}. Conte a prateleira e compare com o sistema.` : 'Você ainda não fez nenhuma conferência. Conte a prateleira e compare com o sistema.', 'conferencia', 'Conferir');
   if (ML.status && !ML.status.connected) add('alta', 'Mercado Livre desconectado', 'Sem conexão, as vendas novas não chegam. Reconecte em Dados e backup.', 'go:config', 'Conectar');
   if (ML.autoMsg && ML.autoMsg.startsWith('Sincronização automática falhou')) add('alta', 'Sincronização com o ML falhou', ML.autoMsg, 'go:config', 'Ver');
+  if (ML.pedidos?.length) { const dv = devolucoesML().conferir; if (dv.length) add('alta', `${plural(dv.length, 'devolução do ML', 'devoluções do ML')} para conferir`, 'Pedido cancelado ou reembolsado depois de enviado: diga se o produto voltou para o estoque.', 'mldevol', 'Conferir'); }
   if (ML.pedidos?.length) {
     const L = mlAnalisar().filter(l => l.estado !== 'ja'), c = e => L.filter(l => l.estado === e).length;
     const lancar = c('nova') + c('dup') + c('bonif'), rev = c('semestoque') + c('semprod') + c('prov') + c('revisar');
     if (lancar + rev) add(rev ? 'alta' : 'media', `${lancar + rev} pedido(s) do ML para conferir`, `${lancar} para lançar (já têm estoque ou venda parecida)${rev ? `, ${c('semestoque')} sem unidade, ${c('semprod')} sem produto, ${c('prov')} prováveis` : ''}.`, 'conferir', 'Conferir');
     const m = {};
-    for (const o of ML.pedidos) { if (!pedidoValido(o) || !o.items?.[0]) continue; const k = dataBR(o.date_created).slice(0, 7); m[k] = (m[k] || 0) + qtdLiquida(o, o.items[0]); }
-    for (const u of DB.estoque) { if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda) continue; const k = u.dVenda.slice(0, 7); if (k in m) m[k]--; else m[k] = -1; }
+    for (const o of ML.pedidos) { if (!pedidoValido(o)) continue; const k = dataBR(o.date_created).slice(0, 7); for (const it of o.items || []) m[k] = (m[k] || 0) + qtdLiquida(o, it); }
+    for (const u of DB.estoque) { if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda || u.mlPerdido) continue; const k = u.dVenda.slice(0, 7); if (k in m) m[k]--; else m[k] = -1; }
     const dif = Object.values(m).reduce((t, v) => t + Math.abs(v), 0);
     if (dif) add('media', 'Vendas do ML e do site não batem', `${dif} unidade(s) de diferença no mês a mês. Veja o painel em Dados e backup.`, 'go:config', 'Ver');
   }
@@ -2456,18 +2458,147 @@ function renderNotifPanel() {
 
 /* Lança sozinho só o que é seguro (um único produto possível), restrito às linhas aceitas por "filtro" */
 function mlLancarSeguras(filtro) {
-  const seguras = mlAnalisar().filter(l => filtro(l) && ['dup', 'nova', 'bonif'].includes(l.estado) && candidatosMl(l.it).length === 1);
+  const seguras = mlAnalisar().filter(l => filtro(l) && l.estado === 'nova' && candidatosMl(l.it).length === 1);
   return seguras.length ? aplicarLinhasML(seguras) : { novas: 0, vinc: 0, novas_boni: 0 };
 }
-function mlFretesNasUnidades() {
-  const por = {}; DB.estoque.forEach(u => { if (u.mlPedido) (por[u.mlPedido] = por[u.mlPedido] || []).push(u); });
+/* =========================================================
+   Dinheiro de cada pedido do ML. Regra: o número é o do ML, sem adivinhar.
+   - Confirmado: o que a fatura do ML cobrou daquele pedido (tarifa + custo do Mercado Pago + parcelamento + frete),
+     somado no servidor em ml_orders.custos a partir de ml_cobrancas.
+   - Estimado (até a fatura trazer o pedido): tarifa do pedido, frete do envio e parcelamento pela média dos pedidos
+     confirmados com o mesmo número de parcelas.
+   - Frete é do ENVIO: num carrinho (vários pedidos, um envio só) o ML cobra uma vez; aqui ele é dividido pelo valor de cada pedido.
+   ========================================================= */
+function custosML() {
+  const peds = ML.pedidos || [];
+  if (ML._custosDe === peds && ML._custosN === peds.length && ML._custos) return ML._custos;
+  const conf = o => !!(o.custos && Number(o.custos.linhas) > 0);
+  const parcelas = o => Math.max(1, ...(o.pagamentos || []).map(p => Number(p.parcelas) || 1));
+  const receitaDe = o => (o.items || []).reduce((t, it) => t + (it.unit_price || 0) * qtdLiquida(o, it), 0);
+  // parcelamento médio (fração da receita) por número de parcelas, dos pedidos já confirmados
+  const pm = {};
+  for (const o of peds) {
+    if (!conf(o) || !pedidoValido(o)) continue;
+    const k = parcelas(o), x = pm[k] = pm[k] || { p: 0, r: 0 };
+    x.p += Number(o.custos.parcel) || 0; x.r += receitaDe(o);
+  }
+  const porEnvio = {};
+  for (const o of peds) if (o.shipping_id) (porEnvio[o.shipping_id] = porEnvio[o.shipping_id] || []).push(o);
+  const freteDoEnvio = {};
+  for (const [sid, g] of Object.entries(porEnvio)) {
+    const comFat = g.filter(conf);
+    const total = comFat.length ? sum(comFat, o => o.custos.frete) : Number(g.find(o => o.frete_vendedor != null)?.frete_vendedor ?? 0);
+    const validos = g.filter(pedidoValido), base = validos.length ? validos : g, pesoT = sum(base, o => o.total_amount) || base.length;
+    freteDoEnvio[sid] = { total, base: new Set(base.map(o => o.id)), pesoT, n: g.length };
+  }
+  const out = new Map();
+  for (const o of peds) {
+    const c = conf(o), receita = receitaDe(o), un = (o.items || []).reduce((t, it) => t + qtdLiquida(o, it), 0) || 1;
+    let tarifa, parcel;
+    if (c) { tarifa = (Number(o.custos.tarifa) || 0) + (Number(o.custos.outros) || 0); parcel = Number(o.custos.parcel) || 0; }
+    else {
+      tarifa = (o.items || []).reduce((t, it) => t + (it.sale_fee || 0) * qtdLiquida(o, it), 0);
+      const x = pm[parcelas(o)]; parcel = parcelas(o) > 1 && x && x.r ? receita * x.p / x.r : 0;
+    }
+    let frete = 0;
+    const fe = o.shipping_id && freteDoEnvio[o.shipping_id];
+    if (fe) frete = fe.n === 1 ? fe.total : fe.base.has(o.id) ? fe.total * ((Number(o.total_amount) || 1) / fe.pesoT) : 0;
+    out.set(o.id, { conf: c, receita, un, tarifa, parcel, frete });
+  }
+  ML._custos = out; ML._custosDe = peds; ML._custosN = peds.length;
+  return out;
+}
+const r2 = v => Math.round(v * 100) / 100, r5 = v => Math.round(v * 1e5) / 1e5;
+/* Toda unidade ligada a um pedido do ML passa a ter valor, taxa (tarifa + parcelamento), frete e data iguais aos do ML.
+   Roda a cada sincronização, então quando a fatura confirma o pedido o lucro se corrige sozinho. */
+function alinharUnidadesML() {
+  if (!ML.pedidos?.length) return 0;
+  const C = custosML(), P = new Map(ML.pedidos.map(o => [o.id, o]));
+  const lig = {}; DB.estoque.forEach(u => { if (u.mlPedido && u.status === 'vendido') (lig[u.mlPedido] = lig[u.mlPedido] || []).push(u); });
   let n = 0;
-  for (const o of ML.pedidos || []) {
-    const us = por[o.id]; if (!us || o.frete_vendedor == null) continue;
-    const f = Math.round(Number(o.frete_vendedor) / us.length * 100) / 100;
-    for (const u of us) if (u.frete == null) { u.frete = f; n++; }
+  for (const [oid, us] of Object.entries(lig)) {
+    const o = P.get(Number(oid)) || P.get(oid), c = o && C.get(o.id); if (!c) continue;
+    const it = o.items?.[0]; if (!it) continue;
+    const ativos = us.filter(u => !u.mlPerdido), perd = us.filter(u => u.mlPerdido);
+    const alvos = [];
+    if (pedidoValido(o)) {
+      const q = Math.max(1, Math.min(ativos.length, c.un));
+      for (const u of ativos) alvos.push([u, { venda: it.unit_price, taxa: c.receita ? r5((c.tarifa + c.parcel) / c.receita) : 0, frete: r2(c.frete / q) }]);
+    }
+    // reembolsado sem o produto voltar: não entra receita; fica o custo do produto e o que o ML não devolveu (frete, tarifa)
+    const resto = o.status === 'cancelled' ? Math.max(0, c.tarifa + c.parcel + c.frete) : 0;
+    for (const u of perd) alvos.push([u, { venda: 0, taxa: 0, frete: c.conf ? r2(resto / perd.length) : (u.frete ?? 0) }]);
+    const d = dataBR(o.date_created);
+    for (const [u, a] of alvos) {
+      let m = false;
+      if (Math.abs((u.venda ?? -1) - a.venda) > 0.005) { u.venda = a.venda; m = true; }
+      if (Math.abs((u.taxa ?? -1) - a.taxa) > 0.00001) { u.taxa = a.taxa; m = true; }
+      if (Math.abs((u.frete ?? -1) - a.frete) > 0.005) { u.frete = a.frete; m = true; }
+      if (u.dVenda !== d) { u.dVenda = d; m = true; }
+      const est = !c.conf; if (!!u.mlEst !== est) { if (est) u.mlEst = true; else delete u.mlEst; m = true; }
+      if (m) n++;
+    }
   }
   return n;
+}
+/* Cancelamentos e reembolsos: a unidade só volta ao estoque quando é certo que o produto está com você.
+   - cancelado antes de despachar: volta sozinho
+   - o ML informa a devolução entregue a você: volta sozinho
+   - nos outros casos (cancelado/reembolsado depois de enviado): você confirma se voltou */
+const envioNaoSaiu = o => { const s = o.envio_status; return !s || ['pending', 'handling', 'cancelled'].includes(s) || (s === 'ready_to_ship' && !ENVIO_SAIU.includes(o.envio_sub || '')); };
+function devolucoesML() {
+  const auto = [], conferir = [];
+  if (!ML.pedidos?.length) return { auto, conferir };
+  const lig = {}; DB.estoque.forEach(u => { if (u.mlPedido && u.status === 'vendido' && !u.mlPerdido) (lig[u.mlPedido] = lig[u.mlPedido] || []).push(u); });
+  for (const o of ML.pedidos) {
+    const us = lig[o.id]; if (!us) continue;
+    let extra = [];
+    if (o.status === 'cancelled') extra = us;
+    else if (o.status === 'partially_refunded' && o.items?.[0]) { const q = qtdLiquida(o, o.items[0]); if (us.length > q) extra = us.slice(q); }
+    else if (o.status === 'paid') {
+      // mesma venda lançada duas vezes (duas abas/aparelhos lançaram ao mesmo tempo): as unidades a mais voltam ao estoque
+      const q = (o.items || []).reduce((t, it) => t + (it.qty || 1), 0);
+      if (us.length > q) { auto.push({ o, us: [...us].sort((a, b) => String(a.id).localeCompare(String(b.id))).slice(q), motivo: 'a venda tinha sido lançada duas vezes' }); continue; }
+    }
+    if (!extra.length) continue;
+    const dv = o.devolucao || {};
+    if (o.status === 'cancelled' && envioNaoSaiu(o)) auto.push({ o, us: extra, motivo: 'cancelado antes do envio' });
+    else if (dv.retorno === 'delivered' || dv.retorno_envio === 'delivered') auto.push({ o, us: extra, motivo: 'a devolução chegou até você' });
+    else conferir.push({ o, us: extra, motivo: dv.retorno ? `devolução: ${dv.retorno}` : o.envio_status === 'not_delivered' ? 'não foi entregue (o pacote volta para você)' : dv.claim_id ? 'reclamação sem devolução do produto' : 'reembolsado depois de enviado' });
+  }
+  return { auto, conferir };
+}
+function aplicarDevolucoesAuto() {
+  const { auto } = devolucoesML();
+  let n = 0;
+  for (const x of auto) {
+    devolverUnidades(x.us); x.us.forEach(u => { u.mlPedido = null; delete u.mlEst; }); n += x.us.length;
+    notifAdd('cancelamento', `${plural(x.us.length, 'unidade voltou', 'unidades voltaram')} ao estoque (${x.motivo}): ${(x.o.items?.[0]?.title || '').slice(0, 60)}`, { oid: x.o.id, devolvido: true });
+  }
+  return n;
+}
+function modalDevolucoesML() {
+  const { conferir } = devolucoesML();
+  if (!conferir.length) return toast('Nenhuma devolução para conferir.');
+  const P = mapaProdutos();
+  const corpo = `<div class="info">Pedidos cancelados ou reembolsados <b>depois de enviados</b>. O site não sabe se o produto voltou: diga o que aconteceu com cada um.<br><span class="hint"><b>Voltou</b>: a unidade volta para "À venda". <b>Não voltou</b>: a venda fica sem receita e o lucro mostra o prejuízo (custo do produto + o que o ML não devolveu).</span></div>
+  <div class="table-wrap livre" style="margin-top:12px;max-height:55vh;overflow:auto"><table><thead><tr><th>Data</th><th>Produto</th><th class="num">Un.</th><th>Situação no ML</th><th>O produto voltou?</th></tr></thead><tbody>
+  ${conferir.map((x, k) => `<tr><td>${fdata(dataBR(x.o.date_created))}</td><td>${esc(P[x.us[0].produto]?.nome || x.o.items?.[0]?.title || '')}</td><td class="num">${x.us.length}</td><td class="muted">${esc(x.motivo)}</td>
+    <td style="white-space:nowrap"><label class="check"><input type="radio" name="dv-${k}" value="voltou"> Voltou</label> <label class="check"><input type="radio" name="dv-${k}" value="perdido"> Não voltou</label></td></tr>`).join('')}
+  </tbody></table></div>`;
+  abrirModal({
+    titulo: 'Devoluções do Mercado Livre', corpo, largura: 980, rodape: rodapePadrao('Salvar'), dados: { devol: conferir },
+    onConfirm: () => {
+      let v = 0, p = 0;
+      MODAL.devol.forEach((x, k) => {
+        const r = document.querySelector(`input[name="dv-${k}"]:checked`)?.value;
+        if (r === 'voltou') { devolverUnidades(x.us); x.us.forEach(u => { u.mlPedido = null; delete u.mlEst; }); v += x.us.length; }
+        if (r === 'perdido') { x.us.forEach(u => { u.mlPerdido = true; }); p += x.us.length; }
+      });
+      alinharUnidadesML();
+      commit(`${plural(v, 'unidade voltou', 'unidades voltaram')} ao estoque, ${plural(p, 'marcada', 'marcadas')} como não devolvida`);
+    },
+  });
 }
 /* Cria os avisos de venda/cancelamento do ML ainda não avisados (só pedidos a partir de quando o recurso foi ligado) */
 function mlNotificarPedidos(novosIds = null) {
@@ -2484,10 +2615,9 @@ function mlNotificarPedidos(novosIds = null) {
       n++;
     }
     if (o.status === 'cancelled' && avisados.has(o.id + ':venda') && !avisados.has(o.id + ':cancelamento')) {
-      const us = DB.estoque.filter(u => u.mlPedido === o.id && u.status === 'vendido');
-      if (us.length) { devolverUnidades(us); us.forEach(u => { u.mlPedido = null; }); }
-      notifAdd('cancelamento', `Pedido cancelado: ${(it.title || '').slice(0, 70)}`, { oid: o.id, devolvido: us.length > 0 });
-      if (novosIds) toast('Pedido cancelado no ML' + (us.length ? ': estoque devolvido' : ''), true);
+      const volta = envioNaoSaiu(o);
+      notifAdd('cancelamento', `Pedido cancelado: ${(it.title || '').slice(0, 70)}${volta ? '' : ' (já tinha sido enviado: confira se o produto voltou)'}`, { oid: o.id, devolvido: volta });
+      if (novosIds) toast('Pedido cancelado no ML' + (volta ? ': estoque devolvido' : ': confira a devolução'), true);
       n++;
     }
   }
@@ -2504,11 +2634,11 @@ async function mlPoll() {
     for (const o of orders) {
       const a = conhecidos.get(o.id);
       if (!a) { ML.pedidos.unshift(o); novos.add(o.id); mudou = true; }
-      else if (a.status !== o.status || a.frete_em !== o.frete_em) { Object.assign(a, o); mudou = true; if (o.status === 'cancelled') novos.add(o.id); }
+      else if (a.status !== o.status || a.frete_em !== o.frete_em || a.envio_status !== o.envio_status || JSON.stringify(a.custos ?? null) !== JSON.stringify(o.custos ?? null) || JSON.stringify(a.devolucao ?? null) !== JSON.stringify(o.devolucao ?? null)) { Object.assign(a, o); mudou = true; if (o.status === 'cancelled') novos.add(o.id); }
     }
     if (mudou) {
       const r = mlLancarSeguras(l => novos.has(l.o.id));
-      const f = mlFretesNasUnidades();
+      const f = alinharUnidadesML() + aplicarDevolucoesAuto();
       const n = mlNotificarPedidos(novos);
       const apF = aplicarAnuncios(); if (r.novas + r.vinc + r.novas_boni + f + n + apF.mudou) commit();
       recalcPendencias();
@@ -2709,36 +2839,25 @@ async function mlAuto(opc = {}) {
     await mlChamar('sync', { days: opc.dias || 10 });
     for (let k = 0; k < 6; k++) { const r = await mlChamar('fretes', { limite: 60 }); if (!r.restantes || !r.feitos) break; }
     try { await mlChamar('envios', { limite: 40 }); } catch (_) { /* função ainda sem a ação */ }
+    try { await mlChamar('devolucoes', { limite: 15 }); } catch (_) { /* função ainda sem a ação */ }
     ML.pedidos = await mlListarTudo();
     let ra = { mudou: 0 }; try { await mlCarregarAnuncios(); ra = aplicarAnuncios(); } catch (_) { /* função ainda sem a ação */ }
     const desde = new Date(Date.now() - (opc.janela || AUTO_DIAS) * 864e5).toISOString().slice(0, 10);
     const linhas = mlAnalisar().filter(l => l.data >= desde);
-    const seguras = linhas.filter(l => ['dup', 'nova', 'bonif'].includes(l.estado) && candidatosMl(l.it).length === 1);
+    const seguras = linhas.filter(l => l.estado === 'nova' && candidatosMl(l.it).length === 1);
     const r = seguras.length ? aplicarLinhasML(seguras) : { novas: 0, vinc: 0, novas_boni: 0 };
-    // fretes reais nas unidades ligadas que ainda estão sem frete
-    const por = {}; DB.estoque.forEach(u => { if (u.mlPedido) (por[u.mlPedido] = por[u.mlPedido] || []).push(u); });
-    let fretes = 0; const d75 = new Date(Date.now() - 75 * 864e5).toISOString();
-    for (const o of ML.pedidos) {
-      const us = por[o.id]; if (!us || o.frete_vendedor == null) continue;
-      const f = Math.round(Number(o.frete_vendedor) / us.length * 100) / 100;
-      for (const u of us) if (u.frete == null || (Math.abs(u.frete - f) > 0.01 && o.date_created > d75)) { u.frete = f; fretes++; }
-    }
-    // pedidos cancelados nos últimos 30 dias: a unidade volta ao estoque
-    const desde30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-    let devol = 0;
-    for (const o of ML.pedidos) {
-      if (o.status !== 'cancelled' || dataBR(o.date_created) < desde30) continue;
-      const us = DB.estoque.filter(u => u.mlPedido === o.id && u.status === 'vendido');
-      if (us.length) { devolverUnidades(us); us.forEach(u => { u.mlPedido = null; }); devol += us.length; }
-    }
+    // valores de todas as vendas ligadas iguais aos do ML (fatura quando já chegou, estimativa até lá)
+    const fretes = alinharUnidadesML();
+    // cancelamentos: volta ao estoque só o que é certo; o resto vai para "Devoluções para conferir"
+    const devol = aplicarDevolucoesAuto();
     const semDesde = !DB.config.notifDesde, novosAvisos = mlNotificarPedidos();
     const revisar = linhas.filter(l => ['semestoque', 'semprod', 'prov', 'revisar'].includes(l.estado)).length;
     const partes = [];
     if (r.novas + r.novas_boni) partes.push(`${plural(r.novas + r.novas_boni, 'venda lançada', 'vendas lançadas')}`);
     if (r.vinc) partes.push(`${r.vinc} já existente(s) alinhada(s)`);
-    if (fretes) partes.push(`${plural(fretes, 'frete', 'fretes')}`);
+    if (fretes) partes.push(`${plural(fretes, 'venda alinhada ao ML', 'vendas alinhadas ao ML')}`);
     if (ra.mudou) partes.push(`${plural(ra.mudou, 'preço/taxa atualizado do ML', 'preços/taxas atualizados do ML')}`);
-    if (devol) partes.push(`${plural(devol, 'devolução', 'devoluções')}`);
+    if (devol) partes.push(`${plural(devol, 'unidade de volta ao estoque', 'unidades de volta ao estoque')}`);
     ML.autoMsg = partes.length || revisar ? `Última sincronização: ${partes.join(', ') || 'nada novo'}${revisar ? ` · ${plural(revisar, 'pedido', 'pedidos')} para revisar` : ''}` : 'Mercado Livre em dia';
     mktAuto(); iniciarPoll(); recalcPendencias();
     if (partes.length || novosAvisos || semDesde) { commit(); }
@@ -2754,11 +2873,10 @@ function mlDivergencias() {
   const lin = k => m[k] = m[k] || { mu: 0, mv: 0, su: 0, sv: 0 };
   for (const o of ML.pedidos) {
     if (!pedidoValido(o)) continue;
-    const it = o.items?.[0]; if (!it) continue;
-    const q = qtdLiquida(o, it), x = lin(dataBR(o.date_created).slice(0, 7)); x.mu += q; x.mv += (it.unit_price || 0) * q;
+    for (const it of o.items || []) { const q = qtdLiquida(o, it), x = lin(dataBR(o.date_created).slice(0, 7)); x.mu += q; x.mv += (it.unit_price || 0) * q; }
   }
   for (const u of DB.estoque) {
-    if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda) continue;
+    if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda || u.mlPerdido) continue;
     const x = lin(u.dVenda.slice(0, 7)); x.su++; x.sv += u.venda || 0;
   }
   const todos = Object.keys(m).sort().reverse(), meses = ML.todosMeses ? todos : todos.slice(0, 6);
@@ -3934,17 +4052,9 @@ const ACOES = {
     ML.ocupado = false; ML.progresso = ''; render();
   },
   mlAplicarFretes: () => {
-    const por = {};
-    DB.estoque.forEach(u => { if (u.mlPedido) (por[u.mlPedido] = por[u.mlPedido] || []).push(u); });
-    const mud = [];
-    for (const o of ML.pedidos || []) {
-      const us = por[o.id];
-      if (!us || o.frete_vendedor == null) continue;
-      const f = Math.round(Number(o.frete_vendedor) / us.length * 100) / 100;
-      for (const u of us) if (u.frete == null || Math.abs(u.frete - f) > 0.01) mud.push([u, f]);
-    }
-    if (!mud.length) return toast('Os fretes já estão iguais aos do ML.');
-    confirmar('Aplicar fretes do ML', `Atualizar o frete de <b>${plural(mud.length, 'unidade', 'unidades')}</b> com o valor real cobrado pelo Mercado Livre? Isso muda o lucro dessas vendas. Baixe um backup antes se tiver dúvida.`, () => { mud.forEach(([u, f]) => { u.frete = f; }); commit('Fretes atualizados'); }, { texto: 'Aplicar' });
+    const n = alinharUnidadesML();
+    if (!n) return toast('As vendas já estão iguais às do ML.');
+    commit(`${plural(n, 'venda alinhada', 'vendas alinhadas')} ao ML (valor, tarifa, parcelamento e frete)`);
   },
   mlTodosMeses: () => { ML.todosMeses = !ML.todosMeses; render(); },
   mlReclamacoes: async () => {
@@ -4003,6 +4113,7 @@ const ACOES = {
   notifAcao: el => {
     $('#notif-panel').hidden = true; const a = el.dataset.acao;
     if (a === 'conferir') { if (!ML.pedidos) return go('config'); return modalConferirML(); }
+    if (a === 'mldevol') { if (!ML.pedidos) return go('config'); return modalDevolucoesML(); }
     if (a === 'conferencia') return modalConferencia();
     if (a.startsWith('url:')) { window.open(a.slice(4), '_blank', 'noopener'); return; }
     if (a.startsWith('estoque:')) { UI.estoque.tab = a.slice(8); return go('estoque'); }
@@ -4276,7 +4387,7 @@ async function chamar(fn, { method = 'GET', body } = {}) {
   const ctl = new AbortController(), corte = setTimeout(() => ctl.abort(), 120000);
   let r, j;
   try {
-    r = await fetch(`${ML_URL}/${fn}`, { method, signal: ctl.signal, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    r = await fetch(`${ML_URL}/${fn}`, { method, signal: ctl.signal, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
     j = await r.json().catch(() => ({}));
   } catch (e) { throw new Error(e.name === 'AbortError' ? 'O servidor demorou demais para responder' : e.message); }
   finally { clearTimeout(corte); }
@@ -4292,18 +4403,76 @@ function agendarNuvem() {
   clearTimeout(nuvemTimer);
   nuvemTimer = setTimeout(empurrarNuvem, 1200);
 }
+/* ---------- Dois aparelhos (ou duas abas) ao mesmo tempo ----------
+   Antes: quando a nuvem tinha mudado, este aparelho ficava bloqueado e, ao recarregar, o que foi feito aqui era descartado.
+   Agora: junta as duas versões item por item (produto, unidade, despesa...), usando a última versão sincronizada (BASE)
+   para saber quem mudou o quê. Mudou só aqui: vale a daqui. Mudou só na nuvem: vale a da nuvem. Mudou nos dois: campo a campo,
+   e no mesmo campo vale o daqui. Item novo de qualquer lado entra; apagado de um lado sai (se o outro não mexeu nele). */
+let BASE = null;   // texto JSON da última versão que este aparelho sabe que está na nuvem
+const idb = (() => {
+  let p = null;
+  const abrir = () => p || (p = new Promise((ok, no) => { const r = indexedDB.open('bela-ordem', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+  return {
+    get: async k => { try { const d = await abrir(); return await new Promise((ok, no) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); } catch (_) { return undefined; } },
+    set: async (k, v) => { try { const d = await abrir(); await new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); } catch (_) { /* sem IndexedDB */ } },
+  };
+})();
+function guardarBase(txt, versao) { BASE = txt; idb.set('base', txt); idb.set('baseV', versao); }
+const mesmo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const ehObj = x => x && typeof x === 'object' && !Array.isArray(x);
+function mesclar(b, l, r) {
+  if (l === undefined) return b !== undefined && mesmo(r, b) ? undefined : r;
+  if (r === undefined) return b !== undefined && mesmo(l, b) ? undefined : l;
+  if (mesmo(l, r)) return l;
+  if (Array.isArray(l) && Array.isArray(r)) {
+    const cont = {}, chave = x => { if (x && typeof x === 'object' && x.id != null) return 'id:' + x.id; const j = 'j:' + JSON.stringify(x); cont[j] = (cont[j] || 0) + 1; return j + '#' + cont[j]; };
+    const mapa = arr => { for (const k in cont) delete cont[k]; return new Map((arr || []).map(x => [chave(x), x])); };
+    const mb = mapa(Array.isArray(b) ? b : []), ml = mapa(l), mr = mapa(r), out = [];
+    for (const k of [...mr.keys(), ...[...ml.keys()].filter(k => !mr.has(k))]) {
+      const v = mesclar(mb.get(k), ml.get(k), mr.get(k));
+      if (v !== undefined) out.push(v);
+    }
+    return out;
+  }
+  if (ehObj(l) && ehObj(r)) {
+    const B = ehObj(b) ? b : {}, out = {};
+    for (const k of new Set([...Object.keys(r), ...Object.keys(l)])) { const v = mesclar(B[k], l[k], r[k]); if (v !== undefined) out[k] = v; }
+    return out;
+  }
+  return b !== undefined && mesmo(l, b) ? r : l;
+}
+function aplicarMescla(m) {
+  const novo = { ...dadosVazios(), ...m, config: { ...configPadrao(), ...(m.config || {}) } };
+  for (const k of Object.keys(DB)) if (!(k in novo)) delete DB[k];
+  Object.assign(DB, novo);              // mesmo objeto DB: telas e janelas abertas continuam apontando para ele
+  lsSet(LS_KEY, JSON.stringify(DB));
+}
 async function empurrarNuvem() {
   if (nuvemEnviando) { nuvemTimer = setTimeout(empurrarNuvem, 1500); return; }
-  if (!nuvemSuja || nuvemBloqueada || !sessao()) return;
+  if (!nuvemSuja || !sessao()) return;
   nuvemEnviando = true; nuvemSuja = false;
   try {
-    const r = await chamar('bo-dados', { method: 'PUT', body: { dados: DB, versao_base: VERSAO } });
-    VERSAO = r.versao; lsSet(LS_KEY + ':v', String(VERSAO));
+    for (let tent = 0; ; tent++) {
+      const envio = JSON.stringify(DB);
+      try {
+        const r = await chamar('bo-dados', { method: 'PUT', body: `{"dados":${envio},"versao_base":${VERSAO}}` });
+        VERSAO = r.versao; lsSet(LS_KEY + ':v', String(VERSAO)); guardarBase(envio, VERSAO);
+        break;
+      } catch (e) {
+        if (e.status !== 409 || tent >= 4) throw e;
+        // a nuvem mudou (outro aparelho/aba): junta e tenta de novo
+        const rem = await chamar('bo-dados');
+        aplicarMescla(mesclar(BASE ? JSON.parse(BASE) : null, DB, rem.dados));
+        VERSAO = rem.versao; guardarBase(JSON.stringify(rem.dados), rem.versao);
+        statusNuvem('Juntando com as mudanças de outro aparelho...');
+        try { render(); } catch (_) { /* tela ainda não montada */ }
+      }
+    }
     if (!nuvemSuja) { lsSet(LS_KEY + ':pend', '0'); statusNuvem('Salvo na nuvem'); }
   } catch (e) {
     nuvemSuja = true;
-    if (e.status === 409) { nuvemBloqueada = true; statusNuvem('Dados mudaram em outro aparelho: recarregue a página', true); toast('Os dados foram alterados em outro aparelho. Recarregue a página antes de continuar, senão suas alterações aqui não serão salvas na nuvem.', true); }
-    else statusNuvem('Salvo só neste navegador (sem conexão com a nuvem)', true);
+    statusNuvem('Salvo só neste navegador (sem conexão com a nuvem): tentando de novo', true);
+    clearTimeout(nuvemTimer); nuvemTimer = setTimeout(empurrarNuvem, 30000);
   }
   nuvemEnviando = false;
 }
@@ -4314,14 +4483,20 @@ async function carregarNuvem() {
   try {
     const r = await chamar('bo-dados');
     if (r.dados) {
-      const pendente = lsGet(LS_KEY + ':pend') === '1' && Number(lsGet(LS_KEY + ':v') || 0) === r.versao;
+      const pendente = lsGet(LS_KEY + ':pend') === '1', vLocal = Number(lsGet(LS_KEY + ':v') || 0);
       if (!pendente) {
         DB = { ...dadosVazios(), ...r.dados, config: { ...configPadrao(), ...(r.dados.config || {}) } };
         lsSet(LS_KEY, JSON.stringify(DB));
+      } else if (vLocal !== r.versao) {
+        // tinha mudança só aqui e a nuvem andou: junta (antes, o que foi feito aqui era descartado)
+        const base = (await idb.get('baseV')) === vLocal ? await idb.get('base') : null;
+        const m = mesclar(base ? JSON.parse(base) : null, DB, r.dados);
+        DB = { ...dadosVazios(), ...m, config: { ...configPadrao(), ...(m.config || {}) } };
+        lsSet(LS_KEY, JSON.stringify(DB));
       }
-      VERSAO = r.versao; lsSet(LS_KEY + ':v', String(VERSAO));
+      VERSAO = r.versao; lsSet(LS_KEY + ':v', String(VERSAO)); guardarBase(JSON.stringify(r.dados), r.versao);
       statusNuvem('Salvo na nuvem');
-      if (pendente) agendarNuvem();
+      if (pendente) { nuvemSuja = false; agendarNuvem(); }
     } else if (DB.produtos.length) {            // nuvem vazia e este navegador tem dados: sobe tudo
       VERSAO = 0; nuvemSuja = true; await empurrarNuvem();
     } else { VERSAO = 0; statusNuvem('Nuvem vazia: importe um backup'); }

@@ -7,14 +7,15 @@ const json = (body: unknown, status = 200) =>
   });
 
 // Busca pedidos entre "from" e "to" (ISO). Pedidos com mais de ~1 ano ficam em /orders/search/archived.
-async function sync(from: string, to: string, arquivados = false) {
+// campo "date_last_updated": pedidos que MUDARAM no período (cancelamento, reembolso, mediação), não só os criados nele.
+async function sync(from: string, to: string, arquivados = false, campo: "date_created" | "date_last_updated" = "date_created") {
   const { token, userId } = await getAccess();
   let offset = 0, total = 0;
   while (true) {
     const u = new URL(`https://api.mercadolibre.com/orders/search${arquivados ? "/archived" : ""}`);
     u.searchParams.set("seller", String(userId));
-    u.searchParams.set("order.date_created.from", from);
-    u.searchParams.set("order.date_created.to", to);
+    u.searchParams.set(`order.${campo}.from`, from);
+    u.searchParams.set(`order.${campo}.to`, to);
     u.searchParams.set("sort", "date_desc");
     u.searchParams.set("limit", "50");
     u.searchParams.set("offset", String(offset));
@@ -151,7 +152,10 @@ async function cobrancas(key: string, offset: number, paginas: number) {
     if (rows.length) { const { error } = await db.from("ml_cobrancas").upsert(rows); if (error) throw error; }
     gravados += rows.length;
     off += 150;
-    if (off >= total || !(j.results ?? []).length) return { proximo: null, total, gravados };
+    if (off >= total || !(j.results ?? []).length) {
+      const { data: n } = await db.rpc("bo_aplicar_custos");
+      return { proximo: null, total, gravados, pedidos_atualizados: n ?? 0 };
+    }
     await new Promise((res) => setTimeout(res, 250));
   }
   return { proximo: off, total, gravados };
@@ -221,13 +225,92 @@ async function reclamacoesTeste(_pedidos: number[]) {
   return { passos, reclamacoes: claims.size };
 }
 
+// ---- Devolução de pedidos cancelados ou reembolsados depois de despachados: reclamação do ML e se o produto voltou.
+// Guarda em ml_orders.devolucao; "final" = não muda mais (aí não consulta de novo).
+async function devolucoes(limite: number) {
+  const { token } = await getAccess();
+  const h = { Authorization: `Bearer ${token}` };
+  const base = "https://api.mercadolibre.com/post-purchase";
+  const desde = new Date(Date.now() - 150 * 86_400_000).toISOString();
+  const { data: pend, error } = await db.from("ml_orders").select("id, devolucao, envio_status, date_created")
+    .in("status", ["cancelled", "partially_refunded"]).gte("date_created", desde)
+    .or("envio_status.is.null,envio_status.in.(shipped,delivered,not_delivered)")
+    .order("date_created", { ascending: false }).limit(300);
+  if (error) throw error;
+  // deno-lint-ignore no-explicit-any
+  const fila = (pend ?? []).filter((o: any) => !o.devolucao?.final)
+    // deno-lint-ignore no-explicit-any
+    .sort((a: any, b: any) => String(a.devolucao?.consultado ?? "").localeCompare(String(b.devolucao?.consultado ?? ""))).slice(0, limite);
+  const pegar = async (url: string) => {
+    for (let k = 0; k < 3; k++) {
+      const r = await fetch(url, { headers: h });
+      if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 1200 * (k + 1))); continue; }
+      return { r, j: await r.json().catch(() => null) };
+    }
+    return { r: null, j: null };
+  };
+  let feitos = 0;
+  const erros: string[] = [];
+  for (const o of fila) {
+    try {
+      const { r, j } = await pegar(`${base}/v1/claims/search?resource=order&resource_id=${o.id}&limit=10`);
+      if (!r || !r.ok) { erros.push(`${o.id}: reclamações ${r?.status ?? 429}`); continue; }
+      // deno-lint-ignore no-explicit-any
+      const claims: any[] = j?.data ?? [];
+      // deno-lint-ignore no-explicit-any
+      const c: any = claims.sort((a, b) => String(b.date_created ?? "").localeCompare(String(a.date_created ?? "")))[0];
+      // deno-lint-ignore no-explicit-any
+      let ret: any = null;
+      if (c?.id) {
+        const x = await pegar(`${base}/v2/claims/${c.id}/returns`);
+        if (x.r?.ok) ret = x.j;
+      }
+      const retorno = ret?.status ?? null;
+      // deno-lint-ignore no-explicit-any
+      const envRet = (ret?.shipments ?? [])[0];
+      const dev = {
+        claim_id: c?.id ?? null, claim_status: c?.status ?? null, motivo: c?.reason_id ?? null,
+        resolucao: c?.resolution?.reason ?? null, beneficiado: c?.resolution?.benefited ?? null,
+        retorno, retorno_envio: envRet?.status ?? null, retorno_destino: envRet?.destination?.name ?? null,
+        // fim: reclamação fechada e (sem devolução física ou devolução já entregue/fechada)
+        // sem reclamação: encerra se o pedido nunca teve envio ou já passou de 30 dias
+        final: c ? c.status === "closed" && (!ret || ["delivered", "closed", "not_delivered", "expired", "cancelled"].includes(String(retorno)))
+          : !o.envio_status || Date.now() - Date.parse(o.date_created) > 30 * 86_400_000,
+        sem_reclamacao: !c, consultado: new Date().toISOString(),
+      };
+      const { error: e2 } = await db.from("ml_orders").update({ devolucao: dev }).eq("id", o.id);
+      if (e2) throw e2;
+      feitos++;
+    } catch (e) { erros.push(`${o.id}: ${(e as Error).message}`); }
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  return { fila: fila.length, feitos, erros: erros.slice(0, 3) };
+}
+
+// ---- Fatura do ML em dia sozinha: os 2 períodos mais recentes, um pedaço por rodada (continua de onde parou)
+async function cobrancasAgendado() {
+  const { data } = await db.from("bo_kv").select("valor").eq("chave", "cobr_sync").maybeSingle();
+  let st = data?.valor ? JSON.parse(data.valor) : null;
+  if (!st || (st.fim && Date.now() - Date.parse(st.fim) > 3 * 3_600_000)) {
+    const per = await cobrancaPeriodos();
+    st = { fila: per.slice(0, 2).map((p: { key: string }) => p.key), offset: 0, fim: null };
+  }
+  if (st.fim) return "em dia";
+  const key = st.fila[0];
+  const r = await cobrancas(key, st.offset, 6);
+  if (r.proximo == null) { st.fila.shift(); st.offset = 0; if (!st.fila.length) st.fim = new Date().toISOString(); }
+  else st.offset = r.proximo;
+  await db.from("bo_kv").upsert({ chave: "cobr_sync", valor: JSON.stringify(st) });
+  return { periodo: key, gravados: r.gravados, restam: st.fila.length };
+}
+
 // Status do envio dos pedidos que ainda não saíram (para o estoque "separado"): atualiza em lotes pequenos
 async function envios(limite: number) {
   const { token } = await getAccess();
-  const desde = new Date(Date.now() - 45 * 86_400_000).toISOString();
+  const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const { data: pend, error } = await db.from("ml_orders").select("id, shipping_id")
-    .not("shipping_id", "is", null).gte("date_created", desde).neq("status", "cancelled")
-    .or("envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship)")
+    .not("shipping_id", "is", null).gte("date_created", desde)
+    .or("envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship,shipped)")
     .order("date_created", { ascending: false }).limit(limite);
   if (error) throw error;
   let feitos = 0;
@@ -373,8 +456,11 @@ async function agendado() {
   const out: Record<string, unknown> = {};
   const passo = async (nome: string, f: () => Promise<unknown>) => { try { out[nome] = await f(); } catch (e) { out[`${nome}_erro`] = String((e as Error).message ?? e).slice(0, 160); } };
   await passo("pedidos", () => sync(new Date(Date.now() - 3 * 86_400_000).toISOString(), new Date().toISOString()));
+  await passo("pedidos_mudados", () => sync(new Date(Date.now() - 2 * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
   await passo("fretes", async () => { let r = { feitos: 0, restantes: 0 }; for (let k = 0; k < 3; k++) { r = await fretes(60); if (!r.restantes || !r.feitos) break; } return r; });
   await passo("envios", () => envios(80));
+  await passo("devolucoes", () => devolucoes(15));
+  await passo("cobrancas", () => cobrancasAgendado());
   await passo("anuncios", async () => {
     const { data: u } = await db.from("ml_anuncios").select("atualizado").order("atualizado", { ascending: false }).limit(1);
     if (u?.[0]?.atualizado && Date.now() - Date.parse(u[0].atualizado) < 3 * 3_600_000) return "em dia";
@@ -422,6 +508,7 @@ Deno.serve(async (req) => {
       const desde = body.desde ?? new Date(Date.now() - Math.min(Number(body.days) || 60, 365) * 86_400_000).toISOString();
       const arq = Date.parse(desde) < Date.now() - 330 * 86_400_000;   // janela antiga: tenta também os arquivados
       let n = await sync(desde, ate);
+      try { n += await sync(desde, ate, false, "date_last_updated"); } catch (_) { /* segue só com os criados */ }
       if (arq) { try { n += await sync(desde, ate, true); } catch (_) { /* conta sem arquivados */ } }
       return json({ synced: n });
     }
@@ -438,6 +525,8 @@ Deno.serve(async (req) => {
     if (action === "ads_teste") return json(await adsTeste());
     if (action === "pagamentos_mp") return json(await pagamentosMP((body.ids ?? []).map(String)));
     if (action === "reclamacoes_teste") return json(await reclamacoesTeste((body.pedidos ?? []).map(Number)));
+    if (action === "devolucoes") return json(await devolucoes(Math.min(Number(body.limite) || 15, 40)));
+    if (action === "aplicar_custos") { const { data, error } = await db.rpc("bo_aplicar_custos"); if (error) throw error; return json({ pedidos: data }); }
     if (action === "fretes") return json(await fretes(Math.min(Number(body.limite) || 60, 100)));
     if (action === "envios") return json(await envios(Math.min(Number(body.limite) || 40, 80)));
     if (action === "anuncios") return json(await anuncios());

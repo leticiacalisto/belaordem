@@ -115,3 +115,27 @@ language sql stable as $$
   from ml_cobrancas c where coalesce(c.periodo, c.criado::date) is not null group by 1, 2, 5 order by 1 desc, 7 desc;
 $$;
 revoke execute on function bo_cobrancas_resumo() from public, anon, authenticated;
+
+-- Custos reais de cada pedido, tirados da fatura do ML (ml_cobrancas), e situação da devolução
+alter table ml_orders add column if not exists last_updated timestamptz;
+alter table ml_orders add column if not exists custos jsonb;
+alter table ml_orders add column if not exists devolucao jsonb;
+-- Soma, por pedido, o que o ML desconta da própria venda (debitado YES/INAPPLICABLE; o que é pago por fora fica no DRE).
+-- CHARGE soma, BONUS (cancelamento da tarifa) subtrai. Código sem a 1ª letra: VVML/VVPRC/VVFNU = tarifa, FONPN/VVFN = parcelamento, XD* = frete.
+create or replace function bo_aplicar_custos() returns int language sql as $$
+  with c as (
+    select order_id,
+      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) in ('VVML', 'VVPRC', 'VVFNU')), 0) tarifa,
+      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) like 'FONP%' or substr(subtipo, 2) = 'VVFN'), 0) parcel,
+      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) like 'XD%'), 0) frete,
+      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) not in ('VVML', 'VVPRC', 'VVFNU') and substr(subtipo, 2) not like 'FONP%' and substr(subtipo, 2) <> 'VVFN' and substr(subtipo, 2) not like 'XD%'), 0) outros,
+      count(*) linhas
+    from ml_cobrancas where order_id is not null and coalesce(debitado, '?') <> 'NO' group by order_id
+  ), upd as (
+    update ml_orders o set custos = jsonb_build_object('tarifa', c.tarifa, 'parcel', c.parcel, 'frete', c.frete, 'outros', c.outros, 'linhas', c.linhas)
+    from c where c.order_id = o.id
+      and o.custos is distinct from jsonb_build_object('tarifa', c.tarifa, 'parcel', c.parcel, 'frete', c.frete, 'outros', c.outros, 'linhas', c.linhas)
+    returning 1
+  ) select count(*)::int from upd;
+$$;
+revoke execute on function bo_aplicar_custos() from public, anon, authenticated;

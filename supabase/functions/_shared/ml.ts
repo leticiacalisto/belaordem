@@ -130,6 +130,7 @@ export function linhaPedido(o: any) {
     buyer_nickname: o.buyer?.nickname ?? null,
     pack_id: o.pack_id ?? null,
     date_closed: o.date_closed ?? null,
+    last_updated: o.last_updated ?? null,
     pagamentos: (o.payments ?? []).map((p: any) => ({
       id: p.id, status: p.status, metodo: p.payment_method_id, parcelas: p.installments,
       valor: p.transaction_amount, total_pago: p.total_paid_amount, tarifa: p.marketplace_fee,
