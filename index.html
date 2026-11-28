@@ -4529,7 +4529,10 @@ function mesclar(b, l, r) {
     for (const k of new Set([...Object.keys(r), ...Object.keys(l)])) { const v = mesclar(B[k], l[k], r[k]); if (v !== undefined) out[k] = v; }
     return out;
   }
-  return b !== undefined && mesmo(l, b) ? r : l;
+  // mudou dos dois lados: com a versão-base conhecida, vale o daqui; SEM base (cópia antiga, nunca sincronizada), vale a nuvem.
+  // Sem base, do lado daqui só entra o que é novo (item que a nuvem não tem); nada do que já está na nuvem é desfeito.
+  if (b === undefined) return r;
+  return mesmo(l, b) ? r : l;
 }
 function aplicarMescla(m) {
   const novo = { ...dadosVazios(), ...m, config: { ...configPadrao(), ...(m.config || {}) } };
