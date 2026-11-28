@@ -13,6 +13,11 @@ Deno.serve(async (req) => {
   const email = await autenticar(req);
   if (!email) return json({ error: "não autorizado" }, 401);
   try {
+    // GET ?so=versao -> só o número da versão (as abas abertas conferem de minuto em minuto se a nuvem mudou)
+    if (req.method === "GET" && new URL(req.url).searchParams.get("so") === "versao") {
+      const { data: v } = await db.from("bo_dados").select("versao").eq("id", 1).maybeSingle();
+      return json({ versao: v?.versao ?? 0 });
+    }
     const { data: atual } = await db.from("bo_dados").select("dados, versao, atualizado_em, atualizado_por").eq("id", 1).maybeSingle();
     if (req.method === "GET") return json(atual ?? { dados: null, versao: 0 });
     if (req.method === "PUT") {

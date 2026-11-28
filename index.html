@@ -4570,6 +4570,30 @@ async function empurrarNuvem() {
   nuvemEnviando = false;
 }
 window.addEventListener('online', () => { if (nuvemSuja) agendarNuvem(); });
+/* Aba aberta há tempo: confere a nuvem de minuto em minuto (e ao voltar para a aba) e traz o que mudou em outro aparelho/aba,
+   juntando com o que ainda não subiu daqui. Antes, a aba só via a nuvem quando ela mesma salvava. */
+let puxando = false;
+async function puxarNuvem() {
+  if (puxando || nuvemEnviando || document.hidden || !sessao() || !DB?.produtos) return;
+  puxando = true;
+  try {
+    const { versao } = await chamar('bo-dados?so=versao');
+    if (versao > VERSAO) {
+      const rem = await chamar('bo-dados');
+      if (rem.dados && rem.versao > VERSAO && !nuvemEnviando) {
+        const tinhaPendente = nuvemSuja;
+        aplicarMescla(mesclar(BASE ? JSON.parse(BASE) : null, DB, rem.dados));
+        VERSAO = rem.versao; lsSet(LS_KEY + ':v', String(VERSAO)); guardarBase(JSON.stringify(rem.dados), rem.versao);
+        ML._custos = null;
+        if (tinhaPendente) agendarNuvem();
+        try { if (!MODAL) render(); recalcPendencias(); } catch (_) { /* tela ainda não montada */ }
+      }
+    }
+  } catch (_) { /* sem conexão: tenta no próximo minuto */ }
+  puxando = false;
+}
+setInterval(puxarNuvem, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) puxarNuvem(); });
 
 async function carregarNuvem() {
   statusNuvem('Carregando da nuvem...');
