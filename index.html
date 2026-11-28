@@ -2199,13 +2199,25 @@ const dataBR = iso => new Date(Date.parse(iso) - 3 * 3600e3).toISOString().slice
 const skuNum = x => String(x ?? '').replace(/\D/g, '').replace(/^0+/, '');
 /* Produtos que um anúncio do ML pode ser: o vínculo salvo (mlMapa) ou, senão, mesmo SKU (sem zeros à esquerda)
    ou SKU igual a um EAN. Kits repetem o SKU do produto base, então ficam em ordem de semelhança com o título. */
+/* Próximo SKU livre: pula também os SKUs que já estão nos anúncios e pedidos do ML
+   (a Gillette ganhou o 195, que no ML era o SKU do kit de creatina, e o site passou a confundir os dois) */
+function proximoSku() {
+  const usados = new Set(DB.produtos.map(x => Number(x.sku)).filter(Number.isFinite));
+  for (const a of ML.anuncios || []) { const n = Number(skuNum(a.sku)); if (n) usados.add(n); }
+  for (const o of ML.pedidos || []) for (const it of o.items || []) { const n = Number(skuNum(it.sku)); if (n) usados.add(n); }
+  let n = Math.max(0, ...DB.produtos.map(x => Number(x.sku) || 0)) + 1;
+  while (usados.has(n)) n++;
+  return n;
+}
 function candidatosMl(it) {
   const mapa = DB.config.mlMapa || {};
   if (it.item_id && mapa[it.item_id]) { const p = DB.produtos.find(x => x.id === mapa[it.item_id]); if (p) return [p]; }
   const sk = skuNum(it.sku);
   if (!sk) return [];
-  const c = DB.produtos.filter(p => skuNum(p.sku) === sk || skuNum(p.ean) === sk || (p.eanAlt || []).some(a => skuNum(a) === sk));
   const pal = t => new Set(norm(t).split(/[^a-z0-9]+/).filter(Boolean));
+  // pelo SKU/EAN do anúncio, mas só se o nome tiver alguma palavra em comum (evita "creatina" virar "Gillette" por SKU repetido)
+  const comum = p => { const a = pal(it.title); return [...pal(p.nome)].some(w => w.length > 2 && !/^\d+$/.test(w) && a.has(w)); };
+  const c = DB.produtos.filter(p => (skuNum(p.sku) === sk || skuNum(p.ean) === sk || (p.eanAlt || []).some(a => skuNum(a) === sk)) && comum(p));
   const kitN = t => norm(t).match(/kit\s*(\d+)/)?.[1] || '';
   const tit = pal(it.title);
   const pont = p => [...pal(p.nome)].filter(w => tit.has(w)).length + (kitN(p.nome) === kitN(it.title) ? 6 : (kitN(p.nome) || kitN(it.title)) ? -6 : 0);
@@ -2307,7 +2319,7 @@ function modalVincularAnuncios() {
         if ($(`.va-novo[data-k="${k}"]`).checked) {
           const sk = skuNum(g.it.sku);
           const livre = sk && sk.length <= 5 && !DB.produtos.some(p => skuNum(p.sku) === sk);
-          const novo = { id: uid(), nome: g.it.title.replace(/\s+Sem Sabor$/i, '').slice(0, 90), sku: livre ? Number(sk) : Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1, fabricante: null, tipos: [], ncm: '', ean: '', eanAlt: [] };
+          const novo = { id: uid(), nome: g.it.title.replace(/\s+Sem Sabor$/i, '').slice(0, 90), sku: livre ? Number(sk) : proximoSku(), fabricante: null, tipos: [], ncm: '', ean: '', eanAlt: [] };
           DB.produtos.push(novo); mapa[id] = novo.id; criados++; continue;
         }
         const prod = produtoPorLabel($(`.va-prod[data-k="${k}"]`).value);
@@ -3311,7 +3323,7 @@ function listaSemProdutoNota(sem, onde) {
 function criarProdutoDaNota(it) {
   const ja = acharProdutoXml(it); if (ja) return { p: ja, novo: false };
   const fab = DB.config.fabricantes.find(x => x && norm(it.nome).includes(norm(x))) || null;
-  const p = { id: uid(), nome: nomeSemLote(it.nome).slice(0, 120), sku: Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1, fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
+  const p = { id: uid(), nome: nomeSemLote(it.nome).slice(0, 120), sku: proximoSku(), fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
   DB.produtos.push(p);
   return { p, novo: true };
 }
@@ -3412,7 +3424,7 @@ function abrirCadastroXml(f) {
   while (f.i < f.fila.length && acharProdutoXml(f.fila[f.i])) f.i++;   // já cadastrado por fora
   if (f.i >= f.fila.length) { fecharModal(); modalNotasCompra(f.arquivos); return; }
   const it = f.fila[f.i];
-  const skuSug = Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1;
+  const skuSug = proximoSku();
   const fabSug = DB.config.fabricantes.find(x => norm(it.nome).includes(norm(x))) || '';
   const corpo = `<div class="info">Produto <b>${f.i + 1} de ${f.fila.length}</b> que está na nota e ainda não existe no site. Confira os dados e confirme.</div>
   <div class="form-grid" style="margin-top:12px">${campo('pr-nome', 'Nome', inputTxt('pr-nome', it.nome), 'full')}</div>
@@ -3672,7 +3684,7 @@ function modalProduto(id = null) {
   const p = id ? DB.produtos.find(x => x.id === id) : { nome: '', sku: null, fabricante: '', tipos: [], ncm: '', ean: '' };
   if (!p) return;
   const st = id ? statsProdutos()[id] : null;
-  const skuSug = Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1;
+  const skuSug = proximoSku();
   const corpo = `<div class="form-grid">${campo('pr-nome', 'Nome', inputTxt('pr-nome', p.nome), 'full')}</div>
   <div class="form-grid">
     ${campo('pr-sku', 'SKU', `<input id="pr-sku" type="number" value="${p.sku ?? (id ? '' : skuSug)}">`)}
@@ -4020,7 +4032,7 @@ const ACOES = {
     if (!ks.length) return;
     if (!el.dataset.conf) {         // 1º clique: mostra o que vai ser criado e pede a confirmação no próprio botão
       el.dataset.conf = '1'; el.classList.remove('btn-soft'); el.classList.add('btn-dark');
-      el.textContent = ks.length > 1 ? `Confirmar: criar ${ks.length} produtos` : `Confirmar: criar "${String(lista[ks[0]].nome).slice(0, 40)}" (SKU ${Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1})`;
+      el.textContent = ks.length > 1 ? `Confirmar: criar ${ks.length} produtos` : `Confirmar: criar "${String(lista[ks[0]].nome).slice(0, 40)}" (SKU ${proximoSku()})`;
       clearTimeout(el._t); el._t = setTimeout(() => { if (el.isConnected && el.dataset.conf) { delete el.dataset.conf; el.classList.remove('btn-dark'); el.classList.add('btn-soft'); el.innerHTML = `${ic('plus', 16)} ${el.dataset.k === 'todos' ? 'Criar todos os que faltam' : 'Criar produto'}`; } }, 8000);
       return;
     }
@@ -4578,6 +4590,23 @@ async function empurrarNuvem() {
 window.addEventListener('online', () => { if (nuvemSuja) agendarNuvem(); });
 /* Aba aberta há tempo: confere a nuvem de minuto em minuto (e ao voltar para a aba) e traz o que mudou em outro aparelho/aba,
    juntando com o que ainda não subiu daqui. Antes, a aba só via a nuvem quando ela mesma salvava. */
+/* Versão nova do site publicada: aviso para recarregar (uma aba antiga roda o código antigo) */
+let SITE_ASSINATURA = null;
+async function conferirVersaoSite() {
+  try {
+    const t = await (await fetch(location.pathname + '?nv=' + Date.now(), { cache: 'no-store' })).text();
+    const ass = t.length + ':' + t.slice(-400);
+    if (SITE_ASSINATURA == null) { SITE_ASSINATURA = ass; return; }
+    if (ass !== SITE_ASSINATURA && !$('#aviso-versao')) {
+      const d = document.createElement('div'); d.id = 'aviso-versao';
+      d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;background:#1d1d27;color:#fff;padding:10px 14px;border-radius:12px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:14px;max-width:calc(100vw - 32px)';
+      d.innerHTML = 'Saiu uma versão nova do site. <button class="btn btn-sm" style="background:#fff;color:#1d1d27" onclick="location.reload()">Recarregar</button>';
+      document.body.appendChild(d);
+    }
+  } catch (_) { /* sem conexão */ }
+}
+conferirVersaoSite(); setInterval(conferirVersaoSite, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersaoSite(); });
 let puxando = false;
 async function puxarNuvem() {
   if (puxando || nuvemEnviando || document.hidden || !sessao() || !DB?.produtos) return;
