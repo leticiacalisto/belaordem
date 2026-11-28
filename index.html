@@ -3280,6 +3280,22 @@ function lerNFe(texto) {
   const dest = inf.getElementsByTagNameNS('*', 'dest')[0];
   return { chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''), cliente: t(dest, 'xNome'), fornecedor: t(emit, 'xNome'), nf: t(ide, 'nNF'), data: (t(ide, 'dhEmi') || t(ide, 'dEmi')).slice(0, 10), itens };
 }
+let MC_SEM = [];
+/* Itens da nota sem produto no site: cada um com "Criar produto" (o 1º clique mostra o que vai ser criado, o 2º confirma) */
+function listaSemProdutoNota(sem, onde) {
+  const nomes = [...new Map(sem.map(it => [it.ean || norm(it.nome), it])).values()];
+  return `<div class="info" id="nf-sem"><b>${plural(nomes.length, 'produto da nota não está cadastrado', 'produtos da nota não estão cadastrados')}</b>${onde === 'compra' ? ' (linhas em vermelho)' : ''}. Crie com um clique${onde === 'compra' ? ' ou, se já existir com outro nome, escolha na lista da linha' : ''}.
+    ${nomes.length > 1 ? `<div style="margin:8px 0 4px"><button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="todos">${ic('plus', 16)} Criar todos os que faltam</button></div>` : ''}
+    <div style="display:grid;gap:6px;margin-top:6px">${sem.map((it, k) => nomes.includes(it) ? `<div data-semk="${k}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>• ${esc(it.nome)}${it.ean ? ` · EAN ${esc(it.ean)}` : ''}${it.ncm ? ` · NCM ${esc(it.ncm)}` : ''}</span><button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="${k}">${ic('plus', 16)} Criar produto</button></div>` : '').join('')}</div></div>`;
+}
+/* Cria o produto com os dados da nota: nome, EAN, NCM, próximo SKU livre e o fabricante, se o nome trouxer um já conhecido */
+function criarProdutoDaNota(it) {
+  const ja = acharProdutoXml(it); if (ja) return { p: ja, novo: false };
+  const fab = DB.config.fabricantes.find(x => x && norm(it.nome).includes(norm(x))) || null;
+  const p = { id: uid(), nome: String(it.nome || '').trim().slice(0, 120), sku: Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1, fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
+  DB.produtos.push(p);
+  return { p, novo: true };
+}
 function importarNFe(texto) {
   const nfe = lerNFe(texto);
   if (nfe) nfe.itens = nfe.itens.filter(i => !ignorarItemNota(i.nome, i.ean) || produtoPorEan(i.ean));
@@ -3299,12 +3315,13 @@ function importarNFe(texto) {
     if (it.validade) tr.querySelector('.mc-val').value = it.validade;
     if (it.lote) tr.querySelector('.mc-lote').value = it.lote;
     if (prod) { tr.querySelector('.mc-prod').value = labelProduto(prod); preencherLinhaCompra(tr); }
-    else { tr.classList.add('mc-pend'); tr.querySelector('.mc-prod').placeholder = it.nome; sem.push(it); }
+    else { tr.classList.add('mc-pend'); tr.querySelector('.mc-prod').placeholder = it.nome; sem.push({ ...it, linha: i }); }
   });
   const jaLancada = nfe.nf && DB.estoque.some(i => i.nf === nfe.nf && norm(i.fornecedor) === norm(forn));
   $('#mc-aviso').innerHTML =
     (jaLancada ? `<div class="info" style="background:var(--yel-bg);color:#5c4700">Atenção: já existe uma compra com a NF ${esc(nfe.nf)} deste fornecedor. Confira para não lançar em duplicidade.</div>` : '') +
-    (sem.length ? `<div class="info"><b>${plural(sem.length, 'item sem produto correspondente', 'itens sem produto correspondente')}</b> (linhas em vermelho). Escolha o produto na lista ou cadastre em Produtos → Novo produto e importe de novo:<br>${sem.map(it => `• ${esc(it.nome)}${it.ean ? ` · EAN ${it.ean}` : ''}${it.ncm ? ` · NCM ${it.ncm}` : ''}`).join('<br>')}</div>` : '');
+    (sem.length ? listaSemProdutoNota(sem, 'compra') : '');
+  MC_SEM = sem;
   $$('#mc-linhas .mc-linha').forEach(atualizarMargemCompra);
   toast(`NF ${nfe.nf || ''} lida: ${plural(nfe.itens.length, 'item', 'itens')}${sem.length ? `, ${sem.length} sem produto` : ''}. Confira e lance.`);
 }
@@ -3329,7 +3346,7 @@ function analisarNotasCompra(arquivos) {
     const outroForn = !doMesmoNf.length && nfNum(nfe.nf) && DB.estoque.some(u => nfNum(u.nf) === nfNum(nfe.nf));
     const semProd = itens.filter(i => !i.prod);
     let estado = 'faltando';
-    if (doMesmoNf.length >= total) estado = 'lancada';
+    if (total && doMesmoNf.length >= total) estado = 'lancada';   // total 0 = nenhum produto reconhecido: não é "já lançada"
     else if (doMesmoNf.length) estado = 'parcial';
     else if (outroForn) estado = 'talvez';
     else if (semProd.length) estado = 'semprod';
@@ -3391,7 +3408,7 @@ function modalNotasCompra(arquivos) {
   ${notas.map((n, k) => { const [cor, txt, marcavel] = NOTA_ESTADOS[n.estado];
     return `<tr><td><input type="checkbox" class="nc-inc" data-k="${k}" ${marcavel ? 'checked' : 'disabled'} aria-label="Lançar"></td><td>${fdata(n.nfe.data)}</td><td>${esc(n.nfe.nf || '—')}</td><td>${esc(n.forn)}</td><td class="num">${n.estado === 'parcial' ? `${n.lancadas}/${n.total}` : n.total}</td><td class="num">${brl(n.valor)}</td><td><span class="chip ${cor}">${txt}</span></td></tr>`; }).join('') || vazioLinha(7, 'Nenhuma nota válida.')}
   </tbody></table></div>
-  ${sem.length ? `<div class="info" style="margin-top:12px"><b>Produtos sem cadastro</b> (cadastre em Produtos → Novo produto e rode a conferência de novo):<br>${[...new Map(sem.flatMap(n => n.semProd).map(i => [i.ean || i.nome, i])).values()].map(i => `• ${esc(i.nome)}${i.ean ? ` · EAN ${i.ean}` : ''}${i.ncm ? ` · NCM ${i.ncm}` : ''}`).join('<br>')}</div>` : ''}`;
+  ${faltantes.length ? `<div style="margin-top:12px">${listaSemProdutoNota(faltantes, 'notas')}</div>` : ''}`;
   abrirModal({
     titulo: 'Conferir notas de compra', corpo, largura: 980,
     rodape: rodapePadrao('Lançar marcadas', faltantes.length ? `<button class="btn btn-sm btn-soft left" data-action="cadastrarFaltantes">${ic('plus', 16)} Cadastrar ${plural(faltantes.length, 'produto que falta', 'produtos que faltam')}</button>` : ''),
@@ -3943,6 +3960,31 @@ const ACOES = {
   },
   escolherXml: () => $('#arquivo-nfe').click(),
   escolherXmlCompras: () => $('#arquivos-nfe-compra').click(),
+  criarProdNota: el => {
+    const onde = el.dataset.onde, lista = onde === 'compra' ? MC_SEM : (MODAL?.faltantes || []);
+    const ks = el.dataset.k === 'todos' ? lista.map((_, k) => k).filter(k => !acharProdutoXml(lista[k])) : [+el.dataset.k];
+    if (!ks.length) return;
+    if (!el.dataset.conf) {         // 1º clique: mostra o que vai ser criado e pede a confirmação no próprio botão
+      el.dataset.conf = '1'; el.classList.remove('btn-soft'); el.classList.add('btn-dark');
+      el.textContent = ks.length > 1 ? `Confirmar: criar ${ks.length} produtos` : `Confirmar: criar "${String(lista[ks[0]].nome).slice(0, 40)}" (SKU ${Math.max(0, ...DB.produtos.map(x => x.sku || 0)) + 1})`;
+      clearTimeout(el._t); el._t = setTimeout(() => { if (el.isConnected && el.dataset.conf) { delete el.dataset.conf; el.classList.remove('btn-dark'); el.classList.add('btn-soft'); el.innerHTML = `${ic('plus', 16)} ${el.dataset.k === 'todos' ? 'Criar todos os que faltam' : 'Criar produto'}`; } }, 8000);
+      return;
+    }
+    let criados = 0;
+    for (const k of ks) { if (criarProdutoDaNota(lista[k]).novo) criados++; }
+    salvar();
+    toast(`${plural(criados, 'produto criado', 'produtos criados')}. Categorias e fabricante dá para completar depois em Produtos.`);
+    if (onde === 'notas') { modalNotasCompra(MODAL.arquivosCompra); return; }
+    // compra: preenche as linhas desses produtos e marca o item como criado
+    lista.forEach((it, k) => {
+      const p = acharProdutoXml(it); if (!p) return;
+      const tr = $('#mc-linhas')?.children[it.linha];
+      if (tr && !produtoPorLabel(tr.querySelector('.mc-prod').value)) { tr.classList.remove('mc-pend'); tr.querySelector('.mc-prod').value = labelProduto(p); preencherLinhaCompra(tr); atualizarMargemCompra(tr); }
+      const li = document.querySelector(`[data-semk="${k}"]`);
+      if (li) li.innerHTML = `<span>✓ ${esc(p.nome)}</span><span class="chip c-green">cadastrado · SKU ${p.sku ?? '—'}</span>`;
+    });
+    if (lista.every(it => acharProdutoXml(it))) document.querySelector('#nf-sem [data-k="todos"]')?.remove();
+  },
   cadastrarFaltantes: () => { const m = MODAL; abrirCadastroXml({ fila: m.faltantes, i: 0, arquivos: m.arquivosCompra }); },
   pularCadastro: () => { const f = MODAL.fluxo; f.i++; abrirCadastroXml(f); },
   escolherXmlVendas: () => $('#arquivos-nfe-venda').click(),
