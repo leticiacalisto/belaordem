@@ -603,6 +603,24 @@ function statsProdutos() {
     }
   }
   for (const s of Object.values(m)) { if (s.disp > 0) Object.assign(s, s.est); delete s.est; }
+  /* Custo: o que você pagou nas compras de agora, não a média da vida toda.
+     Com estoque: média das unidades COMPRADAS que estão em estoque (bonificação, custo 0, não puxa a média para baixo).
+     Sem estoque: custo da última compra (mesma data e NF). Só bonificação: fica a média de antes. */
+  const bonif = u => norm(u.fornecedor).startsWith('bonifica');
+  const comp = {};
+  for (const u of DB.estoque) {
+    if (!m[u.produto] || u.custo == null || bonif(u)) continue;
+    const c = comp[u.produto] = comp[u.produto] || { sc: 0, cc: 0, ult: null, us: 0, un: 0 };
+    if ((u.unid || 0) > 0) { c.sc += u.custo; c.cc++; }
+    const k = `${u.dCompra || '0000-00-00'}|${u.nf || ''}`;   // sem data conta como a mais antiga
+    if (c.ult == null || k > c.ult) { c.ult = k; c.us = 0; c.un = 0; }
+    if (k === c.ult) { c.us += u.custo; c.un++; }
+  }
+  for (const [pid, c] of Object.entries(comp)) {
+    const s = m[pid];
+    if (c.cc) { s.sc = c.sc; s.cc = c.cc; }
+    else if (c.un) { s.sc = c.us / c.un; s.cc = 1; }
+  }
   return m;
 }
 function statsVF() {
