@@ -298,6 +298,7 @@ async function cobrancasAgendado() {
   if (st.fim) return "em dia";
   const key = st.fila[0];
   const r = await cobrancas(key, st.offset, 6);
+  await db.rpc("bo_aplicar_custos");   // a cada pedaço, não só no fim: o pedido fica confirmado assim que a cobrança chega
   if (r.proximo == null) { st.fila.shift(); st.offset = 0; if (!st.fila.length) st.fim = new Date().toISOString(); }
   else st.offset = r.proximo;
   await db.from("bo_kv").upsert({ chave: "cobr_sync", valor: JSON.stringify(st) });
@@ -514,7 +515,11 @@ Deno.serve(async (req) => {
     }
     if (action === "ads_sync") return json({ dias: await adsSync(String(body.desde), String(body.ate)) });
     if (action === "cobranca_periodos") return json({ periodos: await cobrancaPeriodos() });
-    if (action === "cobrancas") return json(await cobrancas(String(body.key), Number(body.offset) || 0, Math.min(Number(body.paginas) || 4, 8)));
+    if (action === "cobrancas") {
+      const r = await cobrancas(String(body.key), Number(body.offset) || 0, Math.min(Number(body.paginas) || 4, 8));
+      if (r.proximo != null) await db.rpc("bo_aplicar_custos");
+      return json(r);
+    }
     if (action === "marketing") {
       const { data: ads, error: e1 } = await db.from("ml_ads_dia").select("*").order("dia");
       if (e1) throw e1;
