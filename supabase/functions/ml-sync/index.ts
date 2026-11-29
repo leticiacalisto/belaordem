@@ -306,12 +306,12 @@ async function cobrancasAgendado() {
 }
 
 // Status do envio dos pedidos que ainda não saíram (para o estoque "separado"): atualiza em lotes pequenos
-async function envios(limite: number) {
+async function envios(limite: number, soAbertos = false) {
   const { token } = await getAccess();
   const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const { data: pend, error } = await db.from("ml_orders").select("id, shipping_id")
     .not("shipping_id", "is", null).gte("date_created", desde)
-    .or("envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship,shipped)")
+    .or(soAbertos ? "envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship)" : "envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship,shipped)")
     .order("date_created", { ascending: false }).limit(limite);
   if (error) throw error;
   let feitos = 0;
@@ -452,14 +452,20 @@ async function pendenciasMl() {
 // Só lê o ML e grava o cache; não tem nenhuma ação destrutiva, e tem limite de uma rodada a cada 20 minutos.
 async function agendado() {
   const { data } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_agendado").maybeSingle();
-  if (data?.valor && Date.now() - Date.parse(data.valor) < 20 * 60_000) return { pulou: "rodou há menos de 20 minutos" };
+  // roda de 5 em 5 minutos (pg_cron do Supabase; o GitHub Actions fica de reserva): parte rápida sempre, parte pesada a cada 25 min
+  if (data?.valor && Date.now() - Date.parse(data.valor) < 4 * 60_000) return { pulou: "rodou há menos de 4 minutos" };
   await db.from("bo_kv").upsert({ chave: "ultimo_agendado", valor: new Date().toISOString() });
-  const out: Record<string, unknown> = {};
+  const { data: pes } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_agendado_pesado").maybeSingle();
+  const pesado = !pes?.valor || Date.now() - Date.parse(pes.valor) >= 25 * 60_000;
+  if (pesado) await db.from("bo_kv").upsert({ chave: "ultimo_agendado_pesado", valor: new Date().toISOString() });
+  const out: Record<string, unknown> = { pesado };
   const passo = async (nome: string, f: () => Promise<unknown>) => { try { out[nome] = await f(); } catch (e) { out[`${nome}_erro`] = String((e as Error).message ?? e).slice(0, 160); } };
-  await passo("pedidos", () => sync(new Date(Date.now() - 3 * 86_400_000).toISOString(), new Date().toISOString()));
-  await passo("pedidos_mudados", () => sync(new Date(Date.now() - 2 * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
+  const dias = pesado ? 3 : 1;
+  await passo("pedidos", () => sync(new Date(Date.now() - dias * 86_400_000).toISOString(), new Date().toISOString()));
+  await passo("pedidos_mudados", () => sync(new Date(Date.now() - (pesado ? 2 : 0.25) * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
+  await passo("envios", () => pesado ? envios(80) : envios(50, true));   // rápida: só os que ainda não saíram (o que alimenta "Para enviar")
+  if (!pesado) return out;
   await passo("fretes", async () => { let r = { feitos: 0, restantes: 0 }; for (let k = 0; k < 3; k++) { r = await fretes(60); if (!r.restantes || !r.feitos) break; } return r; });
-  await passo("envios", () => envios(80));
   await passo("devolucoes", () => devolucoes(15));
   await passo("cobrancas", () => cobrancasAgendado());
   await passo("anuncios", async () => {
