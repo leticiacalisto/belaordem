@@ -1517,6 +1517,133 @@ function drePDF() {
     <script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
+/* ---------- Importar o extrato do Mercado Pago (PDF ou CSV) e conciliar sozinho ----------
+   Junta com o extrato que já existe (sem repetir: o ID da operação é a chave), liga cada liberação ao pedido do ML
+   (o ID da operação é o ID do pagamento), paga as notas de compra e as vendas físicas quando o valor e o nome batem,
+   e aprende a classe pelos lançamentos antigos (mesmo nome = mesma classe). Nada é gravado antes de você confirmar. */
+const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+async function carregarPdfJs() {
+  if (window.pdfjsLib) return window.pdfjsLib;
+  await new Promise((ok, falha) => { const s = document.createElement('script'); s.src = PDFJS_URL; s.onload = ok; s.onerror = () => falha(new Error('não consegui carregar o leitor de PDF')); document.head.appendChild(s); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_URL.replace('pdf.min.js', 'pdf.worker.min.js');
+  return window.pdfjsLib;
+}
+const numPt = t => { const s = String(t).replace(/[R$\s]/g, ''); const neg = /^-/.test(s) || /^\(.*\)$/.test(s); const n = Number(s.replace(/[()-]/g, '').replace(/\./g, '').replace(',', '.')); return neg ? -n : n; };
+async function lerExtratoPDF(arquivo) {
+  const pdfjs = await carregarPdfJs(), doc = await pdfjs.getDocument({ data: await arquivo.arrayBuffer() }).promise;
+  let txt = '';
+  for (let p = 1; p <= doc.numPages; p++) { const c = await (await doc.getPage(p)).getTextContent(); txt += ' ' + c.items.map(i => i.str + (i.hasEOL ? ' ' : '')).join(' '); }
+  txt = txt.replace(/\s+/g, ' ');
+  const ini = numPt((txt.match(/Saldo inicial:?\s*R\$\s*(-?[\d.]+,\d{2})/i) || [])[1] || 'NaN'), fim = numPt((txt.match(/Saldo final:?\s*R\$\s*(-?[\d.]+,\d{2})/i) || [])[1] || 'NaN');
+  const per = txt.match(/De (\d{2}-\d{2}-\d{4}) a[l]? (\d{2}-\d{2}-\d{4})/i);
+  // tira cabeçalhos e rodapés de página (eles caem no meio de um movimento quando a página quebra)
+  const corpo = txt.replace(/\d+\/\d+ (?=Data Descri)/g, ' ').replace(/Data Descri\S* ID da opera\S* Valor Saldo/gi, ' ').replace(/Saldo final:?\s*R\$\s*-?[\d.]+,\d{2}/gi, ' ').replace(/^.*?DETALHE DOS MOVIMENTOS/i, ' ');
+  const re = /(.*?)(\d{2}-\d{2}-\d{4}) (.*?) (\d{6,}) R\$ ?(-?[\d.]+,\d{2}) R\$ ?(-?[\d.]+,\d{2})/g, movs = [];
+  let m; while ((m = re.exec(corpo))) { const [, pre, d, desc, id, v, saldo] = m; const pr = pre.trim().length > 60 || /gera[cç][aã]o|d[uú]vida|ouvidoria|mercadopago\.com/i.test(pre) ? '' : pre.trim(); movs.push({ d: d.split('-').reverse().join('-'), desc: `${pr} ${desc}`.trim().replace(/\s+/g, ' '), i: id, v: numPt(v), saldo: numPt(saldo) }); }
+  return { movs, saldoIni: ini, saldoFim: fim, de: per ? per[1].split('-').reverse().join('-') : movs[0]?.d, ate: per ? per[2].split('-').reverse().join('-') : movs[movs.length - 1]?.d };
+}
+async function lerExtratoCSV(arquivo) {
+  const linhas = (await arquivo.text()).replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
+  const sep = (linhas.find(l => /RELEASE_DATE|Data/i.test(l)) || ';').includes(';') ? ';' : ',';
+  const cel = l => l.split(sep).map(x => x.replace(/^"|"$/g, '').trim());
+  let ini = NaN, fim = NaN; const iCab = linhas.findIndex(l => /RELEASE_DATE/i.test(l));
+  const iSal = linhas.findIndex(l => /INITIAL_BALANCE/i.test(l)); if (iSal >= 0 && linhas[iSal + 1]) { const h = cel(linhas[iSal]), v = cel(linhas[iSal + 1]); ini = numPt(v[h.findIndex(x => /INITIAL/i.test(x))] || 'NaN'); fim = numPt(v[h.findIndex(x => /FINAL/i.test(x))] || 'NaN'); }
+  if (iCab < 0) throw new Error('não achei as colunas do extrato (RELEASE_DATE, TRANSACTION_TYPE, REFERENCE_ID, TRANSACTION_NET_AMOUNT)');
+  const h = cel(linhas[iCab]), col = n => h.findIndex(x => x.toUpperCase() === n);
+  const movs = linhas.slice(iCab + 1).map(cel).filter(c => c.length >= 4 && /\d/.test(c[col('RELEASE_DATE')] || '')).map(c => {
+    const dd = c[col('RELEASE_DATE')].slice(0, 10), d = /^\d{2}-\d{2}-\d{4}$/.test(dd) || /^\d{2}\/\d{2}\/\d{4}$/.test(dd) ? dd.split(/[-/]/).reverse().join('-') : dd;
+    return { d, desc: c[col('TRANSACTION_TYPE')] || '', i: c[col('REFERENCE_ID')] || '', v: numPt(c[col('TRANSACTION_NET_AMOUNT')]), saldo: numPt(c[col('PARTIAL_BALANCE')] ?? 'NaN') };
+  });
+  return { movs, saldoIni: ini, saldoFim: fim, de: movs[0]?.d, ate: movs[movs.length - 1]?.d };
+}
+/* nome da outra parte, sem o tipo de operação na frente */
+const nomeContraparte = desc => String(desc || '').replace(/^(Transfer[eê]ncia (Pix )?(recebida|enviada)|Pix (recebido|enviado)|Pagamento( com QR Pix| com Pix| de boleto| de conta)?|Dinheiro (recebido|enviado))\s*/i, '').trim();
+function classificarMovimentos(movs) {
+  const e = DB.extrato, P = {}, aprend = {};
+  for (const o of ML.pedidos || []) for (const p of o.pagamentos || []) P[String(p.id)] = o.id;
+  // o que você já classificou antes: mesmo nome → mesma classe
+  for (const x of e?.movs || []) { if (['ml', 'ml_pix', 'ml_cancel', 'ml_deb', 'ml_reemb', 'ml_cred', 'ret'].includes(x.c)) continue; const n = norm(nomeContraparte(x.t)); if (!n || n.length < 4) continue; const a = aprend[n] = aprend[n] || {}; const c = x.c === 'fis' || x.c === 'fis_sug' ? 'pix_cli' : x.c; a[c] = (a[c] || 0) + 1; }
+  const classeAprendida = n => { const a = aprend[norm(n)]; if (!a) return null; return Object.entries(a).sort((x, y) => y[1] - x[1])[0][0]; };
+  const nfsAbertas = comprasAgrupadas().filter(g => g.nf && statusPagCompra(g).st !== 'Pago');
+  const vfAbertas = DB.vendasFisicas.map(v => ({ v, falta: Math.round(((statsVF()[v.id]?.venda || 0) - (v.pago || 0)) * 100) / 100 })).filter(x => x.falta > 0.009);
+  const usadasNF = new Set(), usadasVF = new Set();
+  return movs.map(mv => {
+    const d = mv.desc, nome = nomeContraparte(d), x = { d: mv.d, i: String(mv.i), v: Math.round(mv.v * 100) / 100, t: nome || d };
+    const pedido = P[x.i];
+    if (/cancelad/i.test(d) && /libera/i.test(d)) { x.c = 'ml_cancel'; x.t = 'Liberação cancelada'; }
+    else if (/libera[cç][aã]o de dinheiro|libera[cç][aã]o de venda/i.test(d) || (pedido && x.v > 0)) { x.c = /com pix/i.test(d) ? 'ml_pix' : 'ml'; x.t = 'Liberação de venda ML'; if (pedido) x.k = String(pedido); }
+    else if (/retido|d[eé]bito por d[ií]vida|reclama|contesta/i.test(d)) { x.c = 'ml_deb'; x.t = d; }
+    else if (/reembolso|estorno|devolu[cç][aã]o de dinheiro/i.test(d)) { x.c = 'ml_reemb'; x.t = d; }
+    else if (/dinheiro (reservado|retirado)|caixinha|reserva/i.test(d)) { x.c = 'ret'; x.t = d; }
+    else if (/etiqueta/i.test(d) && x.v < 0) { x.c = 'etq'; x.t = d; }
+    else if (/simples nacional|pgdas|\bdas\b|receita federal/i.test(d) && x.v < 0) { x.c = 'das'; x.t = d; }
+    else if (/tarifa|cr[eé]dito/i.test(d) && x.v > 0) { x.c = 'ml_cred'; x.t = d; }
+    else {
+      const ap = classeAprendida(nome);
+      if (x.v < 0) {
+        const nf = nfsAbertas.find(g => !usadasNF.has(g.chave) && Math.abs(g.custo + x.v) <= 0.05 && (!g.dIni || g.dIni <= x.d));
+        if (nf && (ap === 'nf' || !ap || norm(nome).includes(norm(nf.fornecedor || '').split(' ')[0]))) { x.c = 'nf'; x.k = String(nf.nf); x.a = 1; usadasNF.add(nf.chave); x.nfChave = nf.chave; }
+        else x.c = ap && CLASSES_SAIDA.concat(['nf', 'div', 'etq', 'cont']).includes(ap) ? ap : 'div';
+      } else {
+        const vf = vfAbertas.find(y => !usadasVF.has(y.v.id) && Math.abs(y.falta - x.v) <= 0.009 && norm(nome).split(' ')[0] && norm(y.v.pessoa || '').includes(norm(nome).split(' ')[0]));
+        if (vf) { x.c = 'fis'; x.k = vf.v.id; usadasVF.add(vf.v.id); x.vfId = vf.v.id; }
+        else x.c = ap && CLASSES_ENTRADA.concat(['pix_cli', 'aporte', 'out_pos']).includes(ap) ? ap : 'pix_cli';
+      }
+    }
+    return x;
+  });
+}
+function escolherExtratoMP() {
+  let inp = document.getElementById('arquivo-extrato-mp');
+  if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.id = 'arquivo-extrato-mp'; inp.accept = '.pdf,.csv,application/pdf,text/csv'; inp.hidden = true; document.body.appendChild(inp); inp.addEventListener('change', () => { const f = inp.files[0]; inp.value = ''; if (f) importarExtratoMP(f); }); }
+  inp.click();
+}
+async function importarExtratoMP(arquivo) {
+  toast('Lendo o extrato...');
+  let lido;
+  try { lido = /\.pdf$/i.test(arquivo.name) || arquivo.type === 'application/pdf' ? await lerExtratoPDF(arquivo) : await lerExtratoCSV(arquivo); }
+  catch (e) { return toast(`Não consegui ler o extrato: ${e.message}`, true); }
+  if (!lido.movs.length) return toast('Não achei movimentos nesse arquivo. Confira se é o extrato da conta do Mercado Pago.', true);
+  if (!ML.pedidos) { try { ML.pedidos = await mlListarTudo(); } catch (_) { /* segue sem ligar aos pedidos */ } }
+  // conferência: saldo inicial + movimentos = saldo final
+  const somaV = sum(lido.movs, m => m.v), confere = isFinite(lido.saldoIni) && isFinite(lido.saldoFim) ? Math.abs(lido.saldoIni + somaV - lido.saldoFim) < 0.05 : null;
+  const existentes = new Set((DB.extrato?.movs || []).map(m => `${m.i}|${m.d}|${m.v}`));
+  const novos = classificarMovimentos(lido.movs.filter(m => !existentes.has(`${m.i}|${m.d}|${Math.round(m.v * 100) / 100}`)));
+  const repetidos = lido.movs.length - novos.length;
+  const grupo = {}; novos.forEach(x => { const g = NOME_CLASSE[x.c] || x.c; const y = grupo[g] = grupo[g] || { n: 0, v: 0 }; y.n++; y.v += x.v; });
+  const nPed = novos.filter(x => x.k && (x.c === 'ml' || x.c === 'ml_pix')).length, nML = novos.filter(x => x.c === 'ml' || x.c === 'ml_pix').length;
+  const nNF = novos.filter(x => x.c === 'nf').length, nVF = novos.filter(x => x.c === 'fis').length, revisar = novos.filter(x => ['div', 'pix_cli', 'out_pos', 'out_neg'].includes(x.c));
+  abrirModal({
+    titulo: 'Importar extrato do Mercado Pago', largura: 760,
+    corpo: `<div class="stat-row" style="display:flex;gap:22px;flex-wrap:wrap;margin-bottom:12px">
+        <div class="stat"><span>Período</span><b>${fdata(lido.de)} a ${fdata(lido.ate)}</b></div>
+        <div class="stat"><span>Movimentos novos</span><b>${novos.length}</b>${repetidos ? `<span class="hint">${repetidos} já estavam no site</span>` : ''}</div>
+        <div class="stat"><span>Saldo</span><b>${isFinite(lido.saldoIni) ? brl(lido.saldoIni) : '—'} → ${isFinite(lido.saldoFim) ? brl(lido.saldoFim) : '—'}</b><span class="hint">${confere == null ? '' : confere ? '✓ a soma dos movimentos confere' : '⚠ a soma não bate com o saldo final'}</span></div></div>
+      <div class="info">${nML ? `<b>${nPed} de ${nML}</b> liberações de venda ligadas ao pedido do ML. ` : ''}${nNF ? `<b>${plural(nNF, 'nota de compra paga', 'notas de compra pagas')}</b> pelo valor. ` : ''}${nVF ? `<b>${plural(nVF, 'venda física recebida', 'vendas físicas recebidas')}</b> (nome e valor batem). ` : ''}${revisar.length ? `${plural(revisar.length, 'movimento fica', 'movimentos ficam')} para você revisar em Conciliação (Pix sem venda, compras sem NF).` : 'Nada para revisar.'}</div>
+      <div class="table-wrap livre" style="margin-top:12px;max-height:40vh;overflow:auto"><table><thead><tr><th>Classe</th><th class="num">Movimentos</th><th class="num">Valor</th></tr></thead><tbody>
+      ${Object.entries(grupo).sort((a, b) => Math.abs(b[1].v) - Math.abs(a[1].v)).map(([g, y]) => `<tr><td>${esc(g)}</td><td class="num">${y.n}</td><td class="num ${y.v < 0 ? 'neg' : ''}">${brl(y.v)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">Os lançamentos à mão (despesas e receitas) continuam valendo: o DRE não soma de novo o que já está lançado, e o extrato só mostra o caixa.</p>`,
+    rodape: rodapePadrao(novos.length ? `Importar ${novos.length} movimentos` : 'Fechar'), dados: { novos, lido },
+    onConfirm: () => {
+      if (!MODAL.novos.length) return;
+      const e = DB.extrato = DB.extrato || { de: MODAL.lido.de, ate: MODAL.lido.ate, movs: [] };
+      const sv = statsVF();
+      for (const x of MODAL.novos) {
+        if (x.c === 'fis' && x.vfId) { const v = DB.vendasFisicas.find(y => y.id === x.vfId); if (v) { v.pago = Math.round(((v.pago || 0) + x.v) * 100) / 100; v.pagamentos = [...(v.pagamentos || []), { d: x.d, v: x.v, m: x.i || 'Pix' }]; } }
+        delete x.vfId; delete x.nfChave;
+        e.movs.push(x);
+      }
+      e.movs.sort((a, b) => a.d.localeCompare(b.d) || String(a.i).localeCompare(String(b.i)));
+      if (!e.de || MODAL.lido.de < e.de) e.de = MODAL.lido.de;
+      if (!e.ate || MODAL.lido.ate > e.ate) { e.ate = MODAL.lido.ate; if (isFinite(MODAL.lido.saldoFim)) e.saldoFinal = MODAL.lido.saldoFim; }
+      e.importado = new Date().toISOString();
+      (DB.config.extratosImportados = DB.config.extratosImportados || []).unshift({ em: e.importado, arquivo: arquivo.name, de: MODAL.lido.de, ate: MODAL.lido.ate, n: MODAL.novos.length });
+      void sv;
+      commit(`Extrato importado: ${plural(MODAL.novos.length, 'movimento', 'movimentos')} de ${fdata(MODAL.lido.de)} a ${fdata(MODAL.lido.ate)}`);
+    },
+  });
+}
+
 /* =========================================================
    Compras
    ========================================================= */
@@ -2033,17 +2160,17 @@ function resumosMensais() {
   });
 }
 const RESUMO = { enviando: false, timer: null, erro: '', falhas: 0 };
-async function enviarResumoEmpresa({ manual = false } = {}) {
+async function enviarResumoEmpresa({ manual = false, tudo = false } = {}) {
   if (RESUMO.enviando || !sessao()) return;
   if (!manual && RESUMO.falhas >= 2) return;   // não insiste sozinho se a função ainda não foi publicada
   const env = DB.config.resumoEnvio = DB.config.resumoEnvio || { hashes: {} };
-  const todas = resumosMensais(), mudaram = manual ? todas : todas.filter(l => env.hashes[l.mes] !== JSON.stringify(l));
+  const todas = resumosMensais(), mudaram = manual || tudo ? todas : todas.filter(l => env.hashes[l.mes] !== JSON.stringify(l));
   if (!mudaram.length) { if (manual) toast('O DRE da empresa já está com os números de hoje.'); return; }
   RESUMO.enviando = true; RESUMO.erro = '';
   try {
     await chamar('bo-resumo-empresa', { method: 'POST', body: { frente: FRENTE_RESUMO, linhas: mudaram } });
     for (const l of mudaram) env.hashes[l.mes] = JSON.stringify(l);
-    env.em = new Date().toISOString(); RESUMO.falhas = 0;
+    env.em = new Date().toISOString(); if (tudo) env.diario = env.em; RESUMO.falhas = 0;
     salvar();
     if (manual) toast(`Resumo enviado (${plural(mudaram.length, 'mês', 'meses')})`);
   } catch (e) {
@@ -2051,6 +2178,19 @@ async function enviarResumoEmpresa({ manual = false } = {}) {
     if (manual) toast('Não foi possível enviar o resumo: ' + RESUMO.erro, true);
   } finally { RESUMO.enviando = false; if (UI.view === 'dre') render(); }
 }
+/* atualização diária do DRE da empresa: a partir das 6h, a primeira vez que o site estiver aberto no dia manda o resumo completo
+   (o site é quem calcula o DRE; entre um dia e outro ele também manda sozinho a cada mudança) */
+function resumoDiarioEmpresa() {
+  try {
+    const agora = new Date(), seis = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 6, 0, 0);
+    if (agora < seis || !DB?.produtos?.length || !ML.pedidos) return;
+    const ult = DB.config.resumoEnvio?.diario;
+    if (ult && new Date(ult) >= seis) return;
+    enviarResumoEmpresa({ tudo: true });
+  } catch (_) { /* tenta de novo na próxima volta */ }
+}
+setInterval(resumoDiarioEmpresa, 10 * 60000);
+setTimeout(resumoDiarioEmpresa, 90000);
 function agendarResumoEmpresa() { clearTimeout(RESUMO.timer); RESUMO.timer = setTimeout(() => enviarResumoEmpresa(), 5000); }
 const statusResumoEmpresa = () => {
   const em = DB.config.resumoEnvio?.em;
@@ -2458,7 +2598,7 @@ function modalRevisarExtrato() {
 function vFluxo() {
   mktFin();
   const U = UI.fluxo, m = finBase(), nLanc = DB.despesas.length + (DB.receitas || []).length;
-  return `<div class="page">${pageHead('Fluxo de caixa', 'Entradas, saídas e os lançamentos manuais (despesas e receitas) num lugar só', `${U.tab === 'caixa' && DB.extrato?.movs?.length ? '<button class="btn" data-action="revisarExtrato">Revisar extrato</button>' : ''}<button class="btn" data-action="novaReceita">${ic('plus', 18)} Nova receita</button><button class="btn btn-dark" data-action="novaDespesa">${ic('plus', 18)} Nova despesa</button>`)}
+  return `<div class="page">${pageHead('Fluxo de caixa', `Entradas, saídas e os lançamentos manuais (despesas e receitas) num lugar só${DB.extrato?.ate ? ` · extrato do Mercado Pago até ${fdata(DB.extrato.ate)}` : ''}`, `<button class="btn" data-action="importarExtratoMP" title="Envie o extrato do mês (PDF ou CSV baixado no Mercado Pago): o site junta, liga às vendas e às notas e atualiza o que falta receber">Importar extrato do Mercado Pago</button>${U.tab === 'caixa' && DB.extrato?.movs?.length ? '<button class="btn" data-action="revisarExtrato">Revisar extrato</button>' : ''}<button class="btn" data-action="novaReceita">${ic('plus', 18)} Nova receita</button><button class="btn btn-dark" data-action="novaDespesa">${ic('plus', 18)} Nova despesa</button>`)}
   ${avisoCobr()}${tabs('fluxo.tab', U.tab, [['mes', 'Mês'], ['lancamentos', 'Lançamentos', nLanc], ['mensal', 'Mês a mês'], ...(DB.extrato?.movs?.length ? [['caixa', `Extrato Mercado Pago (até ${fdata(DB.extrato.ate)})`]] : [])])}
   ${U.tab === 'lancamentos' ? fluxoLancamentos(m) : U.tab === 'mensal' ? fluxoMensal(m) : U.tab === 'caixa' ? fluxoCaixa() : fluxoMes(m)}</div>`;
 }
@@ -5551,6 +5691,7 @@ const ACOES = {
   },
   mlCriarAnuncio: el => modalCriarAnuncio(el.dataset.id),
   exportarBalanco: () => modalExportarBalanco(),
+  importarExtratoMP: () => escolherExtratoMP(),
   rentGrupo: el => { const U = UI.rent; U.soNeg = false; U.grupo = U.grupo === el.dataset.k ? '' : el.dataset.k; render(); },
   vendasPrej: () => { UI.vendas.prej = !UI.vendas.prej; resetLimite(); render(); },
   mktMeta: el => { DB.config.mktMetaPct = +el.dataset.v; commit(`Meta de marketing: ${pct(+el.dataset.v)} do faturamento`); },
