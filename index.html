@@ -4273,6 +4273,7 @@ async function modalCriarAnuncio(pid) {
   const p = DB.produtos.find(x => x.id === pid); if (!p) return;
   if (!ML.status?.connected) return toast('Conecte o Mercado Livre primeiro.', true);
   abrirModal({ titulo: 'Criar anúncio no ML', corpo: `<p class="hint">Procurando "${esc(p.nome)}" no catálogo do ML pelo EAN...</p>`, largura: 720, sobre: true, rodape: '<button class="btn" data-action="fecharModal">Cancelar</button>' });
+  if (!ML.anuncios) { try { await mlCarregarAnuncios(); } catch (e) { /* segue sem a lista */ } }
   let r; try { r = await mlChamar('catalogo_buscar', { ean: [p.ean, ...(p.eanAlt || [])].filter(Boolean).join(','), nome: p.nome }); } catch (e) { return abrirModal({ titulo: 'Criar anúncio no ML', corpo: `<div class="info">Não deu para consultar o catálogo: ${esc(e.message)}</div>`, rodape: '<button class="btn" data-action="fecharModal">Fechar</button>' }); }
   const lista = r.produtos || [];
   const st = statsProdutos()[pid] || {}, cm = custoMedio(pid);
@@ -4320,7 +4321,7 @@ async function modalCriarAnuncio(pid) {
   };
   const agenda = () => { clearTimeout(tmr); tmr = setTimeout(conta, 350); };
   $('#ca-preco')?.addEventListener('input', agenda);
-  $('input[name=ca-tipo], input[name=cat-op]').forEach(el => el.addEventListener('change', agenda));
+  $$('input[name=ca-tipo], input[name=cat-op]').forEach(el => el.addEventListener('change', agenda));
   conta();
 }
 
