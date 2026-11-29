@@ -429,6 +429,62 @@ async function precoMl(itemId: string, preco: number) {
   return { item_id: itemId, ...upd };
 }
 
+// ---------- Criar anúncio pelo catálogo do ML (a partir do EAN do produto) ----------
+async function mlGet(url: string, token: string) {
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j };
+}
+// Procura o produto no catálogo pelo EAN (e, se não achar, pelo nome); devolve os candidatos com foto, categoria e taxas
+async function catalogoBuscar(ean: string, nome: string) {
+  const { token } = await getAccess();
+  const base = "https://api.mercadolibre.com/products/search?status=active&site_id=MLB";
+  let por = "ean", res: any[] = [];
+  const eans = String(ean || "").split(/[^0-9]+/).filter((x) => x.length >= 8);
+  for (const e of eans) { const x = await mlGet(`${base}&product_identifier=${e}`, token); if (x.ok && x.j.results?.length) { res = x.j.results; break; } }
+  if (!res.length && nome) { por = "nome"; const x = await mlGet(`${base}&q=${encodeURIComponent(nome)}&limit=8`, token); if (x.ok) res = x.j.results ?? []; }
+  const out = [];
+  for (const pr of res.slice(0, 6)) {
+    let categoria: string | null = null, categoriaNome: string | null = null;
+    const d = await mlGet(`https://api.mercadolibre.com/sites/MLB/domain_discovery/search?limit=1&q=${encodeURIComponent(pr.name ?? nome)}`, token);
+    if (d.ok && d.j?.[0]) { categoria = d.j[0].category_id; categoriaNome = d.j[0].category_name; }
+    const attr = (id: string) => (pr.attributes ?? []).find((a: any) => a.id === id)?.value_name ?? null;
+    out.push({ id: pr.id, nome: pr.name, foto: pr.pictures?.[0]?.url ?? null, marca: attr("BRAND"), gtin: attr("GTIN"), dominio: pr.domain_id, categoria, categoriaNome });
+  }
+  return { por, produtos: out };
+}
+// Taxa do ML para um preço, nos dois tipos (Clássico e Premium)
+async function anuncioTaxas(categoria: string, preco: number) {
+  const { token } = await getAccess();
+  if (!/^MLB[0-9]+$/.test(categoria) || !(preco > 0)) throw new Error("dados inválidos");
+  const x = await mlGet(`https://api.mercadolibre.com/sites/MLB/listing_prices?price=${preco}&category_id=${categoria}`, token);
+  if (!x.ok) throw new Error(`ML ${x.status}: ${x.j.message ?? ""}`);
+  const lista = Array.isArray(x.j) ? x.j : [x.j];
+  const t: Record<string, number | null> = {};
+  for (const l of lista) if (["gold_special", "gold_pro"].includes(l.listing_type_id)) t[l.listing_type_id] = Number(l.sale_fee_amount ?? NaN);
+  return { gold_special: t.gold_special ?? null, gold_pro: t.gold_pro ?? null };
+}
+// Cria o anúncio de catálogo no ML (título, fotos e ficha vêm do catálogo) com o SKU do site
+async function anuncioCriar(b: any) {
+  const { token } = await getAccess();
+  const preco = Math.round(Number(b.preco) * 100) / 100, qtd = Math.max(1, Math.min(9999, Math.floor(Number(b.qtd) || 1)));
+  if (!/^MLB[0-9]+$/.test(String(b.categoria)) || !/^MLB[0-9]+$/.test(String(b.produto_catalogo)) || !(preco > 0) || preco > 100000) throw new Error("dados inválidos");
+  if (!["gold_special", "gold_pro"].includes(String(b.tipo))) throw new Error("tipo inválido");
+  const corpo: Record<string, unknown> = {
+    site_id: "MLB", category_id: b.categoria, catalog_product_id: b.produto_catalogo, catalog_listing: true,
+    price: preco, currency_id: "BRL", available_quantity: qtd, buying_mode: "buy_it_now", listing_type_id: b.tipo, condition: "new",
+    attributes: b.sku != null && b.sku !== "" ? [{ id: "SELLER_SKU", value_name: String(b.sku) }] : [],
+  };
+  const r = await fetch("https://api.mercadolibre.com/items", { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const causas = (j.cause ?? []).map((c: any) => c.message ?? c.code).filter(Boolean).join(" · ");
+    throw new Error(`O ML recusou (${r.status}): ${j.message ?? j.error ?? ""}${causas ? " · " + causas : ""}`.slice(0, 600));
+  }
+  try { await anuncios(); } catch (_) { /* a lista atualiza na próxima sincronização */ }
+  return { item_id: j.id, status: j.status, permalink: j.permalink, titulo: j.title, preco: j.price };
+}
+
 // Perguntas sem resposta e reclamações abertas (só contagem), para o aviso "Para fazer agora"
 async function pendenciasMl() {
   const { token, userId } = await getAccess();
@@ -545,6 +601,9 @@ async function atender(req: Request): Promise<Response> {
     if (action === "pendencias_ml") return json(await pendenciasMl());
     if (action === "anuncio_status") return json(await statusAnuncio(String(body.item_id), String(body.status)));
     if (action === "preco_ml") return json(await precoMl(String(body.item_id), Number(body.preco)));
+    if (action === "catalogo_buscar") return json(await catalogoBuscar(String(body.ean ?? ""), String(body.nome ?? "")));
+    if (action === "anuncio_taxas") return json(await anuncioTaxas(String(body.categoria), Number(body.preco)));
+    if (action === "anuncio_criar") return json(await anuncioCriar(body));
     if (action === "anuncios_list") {
       const { data, error } = await db.from("ml_anuncios").select("*").order("titulo");
       if (error) throw error;

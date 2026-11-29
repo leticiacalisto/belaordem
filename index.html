@@ -401,6 +401,13 @@ tr.sub.dr{display:table-row}
 .kpis > .kpi .kpi-v, .hoje-grid > .kpi .kpi-v{font-weight:600;margin-top:8px}
 .kpis > .kpi .kpi-s, .kpis > .kpi .hint, .hoje-grid > .kpi .hint{color:#6b6b76}
 .sim-tag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#fff4d2;color:#9a6b00;font-size:11px;vertical-align:1px}
+.cat-lista{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.cat-op{display:flex;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.cat-op:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.cat-op img,.cat-sem{width:52px;height:52px;object-fit:contain;border-radius:8px;background:#fff;flex:none}
+.cat-op .hint{display:block}
+.ca-conta{margin:12px 0 6px;padding:10px 12px;border-radius:10px;background:#f7f5fd;display:flex;flex-direction:column;gap:4px}
+.ca-conta .ca-sel{font-weight:500}
 /* margem do estoque: abaixo da mínima / na meta */
 .summary .mg-metas{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .mg-in{width:58px;height:30px;border:1px solid var(--line);border-radius:7px;padding:0 6px;font:inherit;font-size:14px;text-align:right;background:#fff;outline:none}
@@ -4245,8 +4252,9 @@ function modalProduto(id = null) {
   ${st ? `<div class="stat-row"><div class="stat"><span>Disponível</span><b>${st.disp}</b></div><div class="stat"><span>Separado</span><b>${st.sep}</b></div><div class="stat"><span>Vendidos</span><b>${st.vend}</b></div><div class="stat"><span>Custo médio</span><b>${brl(st.cc ? st.sc / st.cc : null)}</b></div><div class="stat"><span>Margem média</span><b>${pct(st.cm ? st.sm / st.cm : null)}</b></div></div>` : ''}${id ? (u => u ? `<p class="hint" style="margin:6px 0">Última conferência: ${fdata(u.data)} · <b>${u.status}</b> (esperado ${u.esperado}, contado ${u.contado})</p>` : '')(ultimaConferenciaProduto(id)) : ''}${id ? analiseComprasHTML(id) : ''}`;
   const consumo = id && st.disp > 0 ? `<button class="btn btn-sm btn-soft left" data-action="consumoProprio" data-id="${id}" title="Retirada para consumo próprio" aria-label="Retirada para consumo próprio">${ic('xicara', 16)}</button><button class="btn btn-sm btn-soft left" data-action="baixaEstoque" data-id="${id}" title="Baixa no estoque (vencido, avariado, perdido...)" aria-label="Baixa no estoque">${ic('baixa', 16)}</button>` : '';
   const esquerda = consumo + (id ? (st.n ? `<span class="hint left">Tem ${st.n} unidades no histórico, por isso não pode ser excluído</span>` : `<button class="btn btn-sm btn-danger left" data-action="excluirProduto" data-id="${id}">Excluir produto</button>`) : '');
+  const btnAnuncio = id ? `<button class="btn btn-sm btn-soft left" data-action="mlCriarAnuncio" data-id="${id}" title="Procura o produto no catálogo do ML pelo EAN e cria o anúncio">Criar anúncio no ML</button>` : '';
   abrirModal({
-    titulo: id ? 'Editar produto' : 'Novo produto', corpo, largura: 680, rodape: rodapePadrao('Salvar', esquerda),
+    titulo: id ? 'Editar produto' : 'Novo produto', corpo, largura: 680, rodape: rodapePadrao('Salvar', btnAnuncio + esquerda),
     onConfirm: () => {
       const nome = val('pr-nome');
       if (!nome) return erro('Informe o nome do produto.');
@@ -4258,6 +4266,62 @@ function modalProduto(id = null) {
     },
   });
   if (id) MODAL.aoVoltar = () => modalProduto(id);
+}
+
+/* ---------- Criar anúncio no ML pelo catálogo (EAN do produto) ---------- */
+async function modalCriarAnuncio(pid) {
+  const p = DB.produtos.find(x => x.id === pid); if (!p) return;
+  if (!ML.status?.connected) return toast('Conecte o Mercado Livre primeiro.', true);
+  abrirModal({ titulo: 'Criar anúncio no ML', corpo: `<p class="hint">Procurando "${esc(p.nome)}" no catálogo do ML pelo EAN...</p>`, largura: 720, sobre: true, rodape: '<button class="btn" data-action="fecharModal">Cancelar</button>' });
+  let r; try { r = await mlChamar('catalogo_buscar', { ean: [p.ean, ...(p.eanAlt || [])].filter(Boolean).join(','), nome: p.nome }); } catch (e) { return abrirModal({ titulo: 'Criar anúncio no ML', corpo: `<div class="info">Não deu para consultar o catálogo: ${esc(e.message)}</div>`, rodape: '<button class="btn" data-action="fecharModal">Fechar</button>' }); }
+  const lista = r.produtos || [];
+  const st = statsProdutos()[pid] || {}, cm = custoMedio(pid);
+  const us = DB.estoque.filter(u => u.produto === pid && u.status === 'avenda');
+  const precoSug = us.find(u => u.venda > 0)?.venda ?? (cm ? Math.ceil(cm / 0.6) - 0.1 : null);
+  const freteSug = us.find(u => u.frete != null)?.frete ?? 8.25;
+  const ja = (mapaAnuncios()[pid] || []).filter(a => a.status === 'active');
+  if (!lista.length) return abrirModal({ titulo: 'Criar anúncio no ML', largura: 620, corpo: `<div class="info">Não achei "${esc(p.nome)}" no catálogo do ML (EAN ${esc(p.ean || '—')}). Confira o EAN do produto. Sem catálogo, o anúncio precisa de título, fotos e ficha técnica, e por enquanto isso é feito no próprio ML.</div>`, rodape: '<button class="btn" data-action="fecharModal">Fechar</button>' });
+  const cards = lista.map((x, k) => `<label class="cat-op"><input type="radio" name="cat-op" value="${k}" ${k === 0 ? 'checked' : ''}>${x.foto ? `<img src="${esc(x.foto)}" alt="" loading="lazy">` : '<span class="cat-sem"></span>'}<span><b>${esc(x.nome)}</b><span class="hint">${esc(x.marca || '')} · ${esc(x.categoriaNome || 'categoria não encontrada')} · ${esc(x.id)}</span></span></label>`).join('');
+  const corpo = `${ja.length ? `<div class="info">Este produto já tem ${plural(ja.length, 'anúncio ativo', 'anúncios ativos')} no ML. O novo anúncio fica junto deles.</div>` : ''}
+    <p class="hint" style="margin:0 0 8px">${r.por === 'ean' ? 'Achei pelo EAN' : 'Não achei pelo EAN; estes são parecidos pelo nome, confira com cuidado'}. Título, fotos e ficha técnica vêm do catálogo do ML.</p>
+    <div class="cat-lista">${cards}</div>
+    <div class="form-grid" style="margin-top:14px">
+      <div class="f"><span class="lbl">Tipo de anúncio</span><div class="seg"><label><input type="radio" name="ca-tipo" value="gold_special" checked> Clássico</label><label><input type="radio" name="ca-tipo" value="gold_pro"> Premium</label></div></div>
+      ${campo('ca-preco', 'Preço', `<input id="ca-preco" inputmode="decimal" value="${fmtIn(precoSug)}">`)}
+      ${campo('ca-qtd', 'Quantidade no ML', `<input id="ca-qtd" type="number" min="1" value="${Math.max(1, st.disp || 1)}">`)}
+    </div>
+    <div class="ca-conta" id="ca-conta"><span class="hint">Calculando a taxa do ML...</span></div>
+    <p class="hint">SKU no anúncio: ${p.sku ?? '—'}. Custo médio ${brl(cm)} e frete estimado ${brl(freteSug)} (das unidades em estoque).</p>`;
+  abrirModal({
+    titulo: 'Criar anúncio no ML · ' + esc(p.nome), corpo, largura: 760, rodape: rodapePadrao('Criar anúncio'),
+    onConfirm: () => {
+      const x = lista[+($('input[name=cat-op]:checked')?.value ?? 0)], tipo = $('input[name=ca-tipo]:checked')?.value, preco = parseNum(val('ca-preco')), qtd = Math.floor(+val('ca-qtd'));
+      if (!x?.categoria) { toast('Esse produto do catálogo veio sem categoria. Escolha outro.', true); return false; }
+      if (!(preco > 0)) { toast('Confira o preço.', true); return false; }
+      if (!(qtd >= 1)) { toast('Confira a quantidade.', true); return false; }
+      if (!confirm(`Criar no Mercado Livre o anúncio ${tipo === 'gold_pro' ? 'Premium' : 'Clássico'} de "${x.nome}" por ${brl(preco)}, com ${qtd} unidade(s)? Ele já entra ativo e visível para os compradores.`)) return false;
+      const btn = $('#modal-root .modal-foot .btn-dark'); if (btn) { btn.disabled = true; btn.textContent = 'Criando...'; }
+      mlChamar('anuncio_criar', { produto_catalogo: x.id, categoria: x.categoria, preco, tipo, qtd, sku: p.sku }).then(async c => {
+        fecharModal(); toast(`Anúncio criado no ML: ${c.item_id}`);
+        try { await mlCarregarAnuncios(); } catch (e) { /* aparece na próxima atualização */ }
+        render();
+      }).catch(e => { if (btn) { btn.disabled = false; btn.textContent = 'Criar anúncio'; } toast(e.message, true); });
+      return false;
+    },
+  });
+  let tmr = null, seq = 0;
+  const conta = async () => {
+    const x = lista[+($('input[name=cat-op]:checked')?.value ?? 0)], tipo = $('input[name=ca-tipo]:checked')?.value, preco = parseNum(val('ca-preco')), el = $('#ca-conta');
+    if (!el) return; if (!x?.categoria || !(preco > 0)) { el.innerHTML = '<span class="hint">Informe o preço.</span>'; return; }
+    const meu = ++seq; let t; try { t = await mlChamar('anuncio_taxas', { categoria: x.categoria, preco }); } catch (e) { if (meu === seq) el.innerHTML = `<span class="hint">Não deu para calcular a taxa: ${esc(e.message)}</span>`; return; }
+    if (meu !== seq || !$('#ca-conta')) return;
+    const linha = (tp, rot) => { const tx = t[tp]; if (tx == null || !isFinite(tx)) return `<div><b>${rot}</b>: taxa indisponível</div>`; const luc = preco - tx - freteSug - (cm || 0); const mg = luc / preco; const M = metasMargem(); return `<div class="${tp === tipo ? 'ca-sel' : ''}"><b>${rot}</b>: taxa ${brl(tx)} (${pct(tx / preco)}) · lucro ${brl(luc)} · margem <b class="${mg < M.min ? 'neg' : ''}">${pct(mg)}</b></div>`; };
+    el.innerHTML = linha('gold_special', 'Clássico') + linha('gold_pro', 'Premium');
+  };
+  const agenda = () => { clearTimeout(tmr); tmr = setTimeout(conta, 350); };
+  $('#ca-preco')?.addEventListener('input', agenda);
+  $('input[name=ca-tipo], input[name=cat-op]').forEach(el => el.addEventListener('change', agenda));
+  conta();
 }
 
 /* ---------- Venda física ---------- */
@@ -4918,6 +4982,7 @@ const ACOES = {
     const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dre-${UI.dre.ano}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
+  mlCriarAnuncio: el => modalCriarAnuncio(el.dataset.id),
   limparSimulacoes: () => {
     let n = 0; for (const u of DB.estoque) if (u.status === 'avenda' && u.sim) { delete u.sim; n++; }
     try { aplicarAnuncios(); } catch (e) { /* sem anúncios carregados: alinha na próxima sincronização */ }
