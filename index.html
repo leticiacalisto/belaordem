@@ -340,6 +340,27 @@ input[type=checkbox],input[type=radio],.lines input[type=checkbox],.lines input[
 .notif-dot.alta{background:var(--red)}.notif-dot.media{background:var(--yel)}.notif-dot.ok{background:var(--grn)}
 .notif-vazio{padding:18px 16px;color:var(--faint)}
 .hoje-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+/* DRE */
+.dre{width:100%;border-collapse:collapse}
+.dre-ano{table-layout:fixed}
+.dre-ano col.dre-c1{width:200px}.dre-ano col.dre-ct{width:84px}
+.dre td,.dre th{padding:7px 6px;font-size:12.5px;line-height:1.3;border-bottom:1px solid var(--line-2)}
+.dre-ano td.num,.dre-ano th.num{padding:7px 4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dre td.dre-rot{white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.dre .dre-i{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;background:var(--line-2);color:var(--muted,#888);font-size:9px;font-weight:600;cursor:help;vertical-align:1px}
+.dre tr.dre-sec td{background:#f6f5fa;color:var(--muted,#6b6b7b);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:9px 8px 6px}
+.dre tr.dre-sub td.dre-rot{padding-left:18px;color:var(--muted,#6b6b7b)}
+.dre tr.dre-sub td{font-size:12px}
+.dre tr.dre-info td{color:var(--faint,#9a9aa8)}
+.dre tr.dre-b td{font-weight:600;background:#fbfbfd}
+.dre tr.dre-total td{font-weight:700;background:#f1effa;border-top:2px solid var(--line)}
+.dre th:last-child,.dre-ano td:last-child{background:#faf9fd;font-weight:600}
+.dre th.dre-hoje{color:var(--text)}
+.dre-mesbtn{background:none;border:0;padding:2px 4px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;text-transform:inherit;letter-spacing:inherit}
+.dre-mesbtn:hover{background:var(--line-2)}
+.dre-mes td.num{white-space:nowrap}
+.dre-aliq{margin-top:14px}.dre-aliq summary{cursor:pointer;color:var(--muted,#6b6b7b);font-size:13px}
+@media(max-width:900px){.dre-ano{table-layout:auto;min-width:860px}}
 .hoje-grid.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .hoje-delta{font-size:12px;margin-top:3px}.hoje-delta.up{color:var(--grn)}.hoje-delta.down{color:var(--red)}.hoje-delta.flat{color:var(--faint)}
 .fin-bars{display:grid;gap:6px;margin-top:10px}
@@ -698,7 +719,7 @@ const UI = {
   encomendas: { tab: 'abertas', q: '' },
   hoje: { data: hojeISO() },
   mkt: { mes: '' },
-  dre: { ano: hojeISO().slice(0, 4) },
+  dre: { ano: hojeISO().slice(0, 4), modo: 'ano', mes: '' },
   fin: { periodo: hojeISO().slice(0, 7) },
   envios: { tab: 'hoje' },
   repor: { mostrar: false },
@@ -1506,50 +1527,95 @@ const statusResumoEmpresa = () => {
 };
 
 /* ---------- DRE ---------- */
+/* DRE: linhas em seções. Cada linha: [rótulo, função, tipo, explicação]. Tipos: sec (título da seção), b (subtotal),
+   sub (detalhe), total (lucro líquido), pct (margem). Linhas sem valor no período somem (menos subtotais). */
 function dreLinhas(ano, m) {
   const keys = Object.keys(m).filter(k => k.startsWith(ano)).sort();
   const cats = [...new Set(keys.flatMap(k => Object.keys(m[k].desp)))].sort();
-  const cm = x => contasMes(x), neg = (f) => x => f(x);
+  const cm = x => contasMes(x);
   const L = [
-    ...(ML.pedidos?.length ? [['Vendas brutas ML (como no painel do ML)', x => x.brutaMl, 'sub'], ['(−) Canceladas e devolvidas no ML', x => x.brutaMl ? x.brutaMl - x.fatMl : 0, 'sub']] : []),
-    ['Receita bruta', x => cm(x).bruta, 'b'],
-    ['Vendas no Mercado Livre', x => x.fatMl, 'sub'], ['Vendas físicas', x => x.fatFis, 'sub'],
-    ['(−) Tarifas do ML (venda, Mercado Pago e parcelamento)', x => x.taxas], ['(−) Fretes pagos', x => x.fretes],
+    ['Vendas', null, 'sec'],
+    ...(ML.pedidos?.length ? [['Vendas brutas ML', x => x.brutaMl, 'sub info', 'Como no painel do ML: inclui vendas canceladas e devolvidas depois do pagamento.'], ['(−) Canceladas e devolvidas no ML', x => x.brutaMl ? x.brutaMl - x.fatMl : 0, 'sub info', 'Vendas do ML que foram canceladas ou reembolsadas.']] : []),
+    ['Receita bruta', x => cm(x).bruta, 'b', 'O que ficou vendido: Mercado Livre + vendas físicas.'],
+    ['Mercado Livre', x => x.fatMl, 'sub'], ['Vendas físicas', x => x.fatFis, 'sub'],
+    ['(−) Tarifas do ML', x => x.taxas, '', 'Tarifa de venda, custo do Mercado Pago e parcelamento, pela fatura do ML.'], ['(−) Fretes', x => x.fretes, '', 'Frete que você paga nas vendas do ML.'],
     ['Receita líquida', x => cm(x).liq, 'b'],
-    ['(−) Custo das mercadorias vendidas', x => x.cmv],
+    ['(−) Custo das mercadorias', x => x.cmv, '', 'Custo das unidades vendidas (bonificação a R$ 0).'],
     ['Lucro bruto', x => cm(x).lb, 'b'],
-    ['(−) Publicidade e Minha página do ML (pago por fora)', x => x.mkt], ['(−) Outras cobranças pagas por fora ao ML (devolução, impostos)', x => x.outrasMl],
-    ['(−) Etiquetas impressas (extrato do Mercado Pago)', x => x.extEtq || 0], ['(−) Outros impostos e taxas, contador (extrato do Mercado Pago)', x => x.extImp || 0],
-    ['(+) Outras receitas (lançadas à mão)', x => x.rec],
-    ...cats.map(ct => [`(−) Despesas: ${ct}`, x => x.desp[ct] || 0, 'sub']),
-    ...(DB.config.impostoPct || Object.keys(DB.config.impostoPorMes || {}).length ? [['(−) Impostos estimados (sobre as vendas do ML)', x => cm(x).imp]] : []),
-    ...(DB.extrato?.movs?.length ? [['DAS pago no extrato (deste mês, pago no seguinte)', x => x.dasPago || 0, 'sub'], ['Diferença DAS pago − imposto estimado', x => (x.dasPago || 0) && cm(x).imp ? (x.dasPago || 0) - cm(x).imp : 0, 'sub']] : []),
+    ['Despesas', null, 'sec'],
+    ['(−) Publicidade e Minha página ML', x => x.mkt, '', 'Pago por fora ao ML (fatura).'], ['(−) Outras cobranças do ML', x => x.outrasMl, '', 'Tarifa de devolução, afiliados, diferencial de ICMS cobrados pelo ML.'],
+    ...cats.map(ct => [`(−) ${ct}`, x => x.desp[ct] || 0, '', DICA_CAT[ct] || 'Despesa lançada à mão.']),
+    ['(−) Etiquetas (extrato)', x => x.extEtq || 0, '', 'Do extrato do Mercado Pago importado.'], ['(−) Contador, impostos e taxas (extrato)', x => x.extImp || 0, '', 'Do extrato do Mercado Pago importado.'],
+    ['(−) Imposto estimado', x => cm(x).imp, '', 'Alíquota do mês sobre as vendas do ML (MEI até 08/2026 = 0%; ME = 4%).'],
+    ['(+) Outras receitas', x => x.rec, '', 'Lançadas à mão (aportes não entram no lucro).'],
     ['Resultado operacional', x => cm(x).op, 'b'],
-    ['(−) Baixas: saíram do estoque sem venda (aba Vendas → Baixas, a custo)', x => x.consumo + x.ajuste, 'b'],
-    ['(−) Consumo próprio', x => x.consumo, 'sub'], ['(−) Baixas no estoque (vencido, avariado, perdido, doação, contagem)', x => x.ajuste, 'sub'],
+    ['Baixas (saíram sem venda, a custo)', null, 'sec'],
+    ['(−) Consumo próprio', x => x.consumo, ''], ['(−) Baixas no estoque', x => x.ajuste, '', 'Vencido, avariado, perdido, doação, diferença na contagem (aba Vendas → Baixas).'],
     ['Lucro líquido', x => cm(x).ll, 'b total'],
     ['Margem líquida', x => { const c = cm(x); return c.bruta ? c.ll / c.bruta : null; }, 'pct'],
+    ...(Object.values(m).some(x => x.dasPago) ? [['Controle do DAS', null, 'sec'], ['DAS pago (desta competência)', x => x.dasPago || 0, 'sub info', 'Guia paga no mês seguinte, do extrato ou lançada em "DAS / Simples Nacional".'], ['DAS pago − imposto estimado', x => (x.dasPago || 0) && cm(x).imp ? (x.dasPago || 0) - cm(x).imp : 0, 'sub info', 'Positivo: a guia veio maior que os 4% estimados.']] : []),
   ];
   return { keys, L, soma: somaMeses(m, k => k.startsWith(ano)) };
 }
+const n0 = v => v == null || Number.isNaN(v) ? '—' : (Math.abs(v) < 0.5 ? '—' : (v < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('pt-BR'));
 function vDRE() {
   mktFin();
   agendarResumoEmpresa();   // ao abrir o DRE, manda o resumo se algum mês mudou
   const U = UI.dre, m = finBase();
+  U.modo = U.modo || 'ano';
   const anos = [...new Set([hojeISO().slice(0, 4), ...Object.keys(m).map(k => k.slice(0, 4))])].sort().reverse();
   const { keys, L, soma } = dreLinhas(U.ano, m);
-  const fmt = (v, t) => t === 'pct' ? pct(v) : brl(v);
-  const cel = (x, f, t) => { const v = f(x); return `<td class="num ${t.includes('b') && v < 0 ? 'neg' : ''}">${t.includes('b') ? `<b style="font-weight:500">${fmt(v, t)}</b>` : fmt(v, t)}</td>`; };
-  return `<div class="page">${pageHead('DRE', 'Demonstrativo de resultado do ano, mês a mês: do faturamento até o lucro que sobra de verdade', `<button class="btn" data-action="dreCsv">Baixar CSV</button><button class="btn" data-action="go" data-view="despesas">Ver despesas</button><button class="btn btn-dark" data-action="enviarResumoEmpresa" ${RESUMO.enviando ? 'disabled' : ''}>Enviar resumo para o DRE da empresa</button>`)}
+  const visivel = ([, f, t]) => t === 'sec' || /(^| )(b|total|pct)( |$)/.test(t) || keys.some(k => Math.abs(f(m[k]) || 0) >= 0.5);
+  const linhas = L.filter(visivel).filter((l, i, arr) => l[2] !== 'sec' || (arr[i + 1] && arr[i + 1][2] !== 'sec'));
+  const topo = `${pageHead('DRE', 'Do faturamento até o lucro que sobra de verdade', `<button class="btn" data-action="dreCsv">Baixar CSV</button><button class="btn btn-dark" data-action="enviarResumoEmpresa" ${RESUMO.enviando ? 'disabled' : ''}>Enviar resumo para o DRE da empresa</button>`)}
   ${avisoCobr()}
-  <p class="hint" style="margin:-4px 0 12px">${statusResumoEmpresa()}</p>
-  <div class="toolbar">${select('dre.ano', U.ano, anos.map(a => [a, a]), 'Ano')}
-    <label class="check" style="gap:8px" title="Vale para os meses que não têm alíquota própria e vêm antes do primeiro mês informado">Alíquota padrão do imposto estimado (%) <input id="dre-imp" inputmode="decimal" value="${fmtIn(DB.config.impostoPct ?? 4)}" style="width:70px"></label><button class="btn btn-sm btn-soft" data-action="dreImposto">Aplicar</button></div>
-  ${keys.length ? `<div class="table-wrap livre"><table><thead><tr><th></th>${keys.map(k => `<th class="num">${MESES[+k.slice(5, 7) - 1].slice(0, 3)}</th>`).join('')}<th class="num">Total ${U.ano}</th></tr></thead><tbody>
-  ${L.map(([rot, f, t = '']) => `<tr class="${t.includes('total') ? 'total' : ''} ${t.includes('sub') ? 'sub' : ''}"><td>${t.includes('b') ? `<b style="font-weight:500">${rot}</b>` : rot}</td>${keys.map(k => cel(m[k], f, t)).join('')}${cel(soma, f, t)}</tr>`).join('')}
-  <tr class="sub"><td>Alíquota do imposto estimado (%) <button class="btn btn-sm btn-soft" data-action="dreAliquotas" title="Salva as alíquotas digitadas nesta linha. Mês em branco usa o último informado antes dele.">Salvar alíquotas</button></td>${keys.map(k => `<td class="num"><input data-aliq-mes="${k}" inputmode="decimal" value="${esc(fmtIn((DB.config.impostoPorMes || {})[k]))}" placeholder="${fmtIn(impostoPctMes(k))}" style="width:56px;text-align:right" aria-label="Alíquota de ${nomeMes(k)}"></td>`).join('')}<td></td></tr>
-  </tbody></table></div>` : '<div class="table-wrap livre"><table><tbody>' + vazioLinha(3, 'Sem movimento neste ano.') + '</tbody></table></div>'}
-  <p class="note">Faturamento e custo entram no mês da venda. Tarifas e fretes são os reais de cada pedido. Do ML entra só o que você paga de fato à parte (os "Pagamentos feitos" da fatura: publicidade, Minha página, devolução e impostos cobrados por fora). Parcelamento, custo do Mercado Pago, frete e cancelamentos são debitados na própria venda e já estão na tarifa e no frete de cada pedido. Consumo próprio e baixas no estoque (aba Vendas → Baixas) não são vendas: não entram em "Vendas físicas" nem no custo das mercadorias vendidas. Aparecem a custo, no bloco "Baixas", depois do resultado operacional.</p></div>`;
+  <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${tabs('dre.modo', U.modo, [['ano', 'Ano inteiro'], ['mes', 'Um mês']])}
+      ${select('dre.ano', U.ano, anos.map(a => [a, a]), 'Ano')}${U.modo === 'mes' && keys.length ? select('dre.mes', keys.includes(U.mes) ? U.mes : keys[keys.length - 1], keys.map(k => [k, nomeMes(k)]), 'Mês') : ''}</div>
+    <span class="hint">${statusResumoEmpresa()}</span></div>`;
+  if (!keys.length) return `<div class="page">${topo}<div class="table-wrap livre"><table><tbody>${vazioLinha(3, 'Sem movimento neste ano.')}</tbody></table></div></div>`;
+  const classeLinha = t => `${t === 'sec' ? 'dre-sec' : ''} ${/b/.test(t) && !/sub/.test(t) ? 'dre-b' : ''} ${/total/.test(t) ? 'dre-total' : ''} ${/sub/.test(t) ? 'dre-sub' : ''} ${/info/.test(t) ? 'dre-info' : ''}`;
+  const rot = (r, t, dica) => `<td class="dre-rot" ${dica ? `title="${esc(dica)}"` : ''}>${esc(r)}${dica ? ' <span class="dre-i">i</span>' : ''}</td>`;
+  const notas = `<details class="dre-aliq"><summary>Alíquota do imposto estimado por mês</summary>
+    <div class="toolbar" style="margin-top:8px"><label class="check" style="gap:8px" title="Vale para os meses sem alíquota própria, antes do primeiro mês informado">Padrão (%) <input id="dre-imp" inputmode="decimal" value="${fmtIn(DB.config.impostoPct ?? 4)}" style="width:70px"></label><button class="btn btn-sm btn-soft" data-action="dreImposto">Aplicar</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${keys.map(k => `<label class="check" style="gap:6px">${MESES[+k.slice(5, 7) - 1].slice(0, 3)} <input data-aliq-mes="${k}" inputmode="decimal" value="${esc(fmtIn((DB.config.impostoPorMes || {})[k]))}" placeholder="${fmtIn(impostoPctMes(k))}" style="width:52px;text-align:right" aria-label="Alíquota de ${nomeMes(k)}"></label>`).join('')}<button class="btn btn-sm btn-soft" data-action="dreAliquotas">Salvar alíquotas</button></div></details>
+  <p class="note">Valores em reais. Passe o mouse no "i" para ver de onde vem cada linha. Faturamento e custo entram no mês da venda; tarifas e fretes são os reais de cada pedido (fatura do ML). Consumo próprio e baixas no estoque não são vendas: ficam no bloco "Baixas".</p>`;
+
+  if (U.modo === 'mes') {
+    const k = keys.includes(U.mes) ? U.mes : keys[keys.length - 1], x = m[k], c = contasMes(x);
+    const ant = (() => { const [a, mm] = k.split('-').map(Number), ka = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, '0')}`; return m[ka] ? { k: ka, x: m[ka] } : null; })();
+    const pr = v => c.bruta ? pct(v / c.bruta) : '—';
+    const vale = ([, f, t]) => t === 'sec' || /(^| )(b|total|pct)( |$)/.test(t) || Math.abs(f(x) || 0) >= 0.005 || (ant && Math.abs(f(ant.x) || 0) >= 0.005);
+    const doMes = linhas.filter(vale).filter((l, i, arr) => l[2] !== 'sec' || (arr[i + 1] && arr[i + 1][2] !== 'sec'));
+    const corpo = doMes.map(([r, f, t, dica]) => {
+      if (t === 'sec') return `<tr class="dre-sec"><td colspan="5">${esc(r)}</td></tr>`;
+      const v = f(x), va = ant ? f(ant.x) : null, isP = t === 'pct';
+      const varr = va == null || isP ? '' : (Math.abs(v - va) < 0.5 ? '—' : `${v - va > 0 ? '+' : '−'}${brl(Math.abs(v - va)).replace('R$', '').trim()}`);
+      return `<tr class="${classeLinha(t)}">${rot(r, t, dica)}<td class="num ${/b|total/.test(t) && v < 0 ? 'neg' : ''}">${isP ? pct(v) : brl(v)}</td><td class="num muted">${isP || /info/.test(t) ? '' : pr(v)}</td><td class="num muted">${ant ? (isP ? pct(va) : brl(va)) : '—'}</td><td class="num muted">${varr}</td></tr>`;
+    }).join('');
+    return `<div class="page">${topo}
+    <div class="card block" style="margin-bottom:18px"><div class="hoje-grid">
+      ${kpiFin('Receita bruta', brl(c.bruta), `<div class="kpi-s">${nomeMes(k)}</div>`)}
+      ${kpiFin('Lucro bruto', brl(c.lb), `<div class="kpi-s">margem ${pct(c.bruta ? c.lb / c.bruta : null)}</div>`, c.lb < 0)}
+      ${kpiFin('Despesas, impostos e baixas', brl(c.despOp + c.imp - x.rec + c.perdas), '<div class="kpi-s">tudo que sai depois do lucro bruto</div>')}
+      ${kpiFin('Lucro líquido', brl(c.ll), `<div class="kpi-s">margem ${pct(c.bruta ? c.ll / c.bruta : null)}</div>`, c.ll < 0)}
+    </div></div>
+    <div class="table-wrap livre"><table class="dre dre-mes"><thead><tr><th>${nomeMes(k)}</th><th class="num">Valor</th><th class="num">% da receita</th><th class="num">${ant ? nomeMes(ant.k) : 'Mês anterior'}</th><th class="num">Variação</th></tr></thead><tbody>${corpo}</tbody></table></div>
+    ${notas}</div>`;
+  }
+
+  const atual = hojeISO().slice(0, 7);
+  const corpo = linhas.map(([r, f, t, dica]) => {
+    if (t === 'sec') return `<tr class="dre-sec"><td colspan="${keys.length + 2}">${esc(r)}</td></tr>`;
+    const cel = x => { const v = f(x); return `<td class="num ${/b|total/.test(t) && v < 0 ? 'neg' : ''}" title="${t === 'pct' ? pct(v) : brl(v)}">${t === 'pct' ? (v == null ? '—' : (v * 100).toFixed(1).replace('.', ',') + '%') : n0(v)}</td>`; };
+    return `<tr class="${classeLinha(t)}">${rot(r, t, dica)}${keys.map(k => cel(m[k])).join('')}${cel(soma)}</tr>`;
+  }).join('');
+  return `<div class="page">${topo}
+  <div class="table-wrap livre dre-wrap"><table class="dre dre-ano"><colgroup><col class="dre-c1">${keys.map(() => '<col>').join('')}<col class="dre-ct"></colgroup>
+  <thead><tr><th>R$</th>${keys.map(k => `<th class="num ${k === atual ? 'dre-hoje' : ''}"><button class="dre-mesbtn" data-action="dreVerMes" data-mes="${k}" title="Ver ${nomeMes(k)} em detalhe">${MESES[+k.slice(5, 7) - 1].slice(0, 3)}</button></th>`).join('')}<th class="num">Total</th></tr></thead>
+  <tbody>${corpo}</tbody></table></div>
+  <p class="hint" style="margin-top:8px">Clique no nome de um mês para ver ele em detalhe, com % da receita e comparação com o mês anterior.</p>
+  ${notas}</div>`;
 }
 
 /* ---------- Conciliação: o que ficou sem vínculo entre extrato, vendas, estoque e notas ---------- */
@@ -4755,10 +4821,11 @@ const ACOES = {
     }
     DB.config.impostoPorMes = mp; commit('Alíquotas do imposto estimado salvas');
   },
+  dreVerMes: el => { UI.dre.modo = 'mes'; UI.dre.mes = el.dataset.mes; render(); window.scrollTo(0, 0); },
   dreCsv: () => {
     const mm = finBase(), { keys, L, soma } = dreLinhas(UI.dre.ano, mm);
     const f = (v, t) => v == null ? '' : (t && t.includes('pct') ? (v * 100).toFixed(1) : v.toFixed(2)).replace('.', ',');
-    const linhas = [['', ...keys.map(k => nomeMes(k)), `Total ${UI.dre.ano}`], ...L.map(([rot, fn, t = '']) => [rot, ...keys.map(k => f(fn(mm[k]), t)), f(fn(soma), t)])];
+    const linhas = [['', ...keys.map(k => nomeMes(k)), `Total ${UI.dre.ano}`], ...L.filter(l => l[1]).map(([rot, fn, t = '']) => [rot, ...keys.map(k => f(fn(mm[k]), t)), f(fn(soma), t)])];
     const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dre-${UI.dre.ano}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
