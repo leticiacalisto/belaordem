@@ -2742,6 +2742,11 @@ async function mlPoll() {
   if (polling || document.hidden || !sessao() || !DB?.produtos?.length || nuvemBloqueada || !ML.status?.connected || !ML.pedidos) return;
   polling = true;
   try {
+    // com o site aberto, a cada 5 min ele mesmo pede ao ML os pedidos e envios do último dia (não depende só do agendador)
+    if (!ML.syncEm || Date.now() - ML.syncEm > 5 * 60000) {
+      ML.syncEm = Date.now();
+      try { await mlChamar('sync', { days: 1 }); await mlChamar('envios', { limite: 40, abertos: true }); } catch (_) { /* tenta na próxima */ }
+    }
     const { orders } = await mlChamar('list', { limit: 60, offset: 0 });
     const conhecidos = new Map(ML.pedidos.map(o => [o.id, o]));
     const novos = new Set(); let mudou = false;

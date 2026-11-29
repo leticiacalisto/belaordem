@@ -539,7 +539,7 @@ Deno.serve(async (req) => {
     if (action === "devolucoes") return json(await devolucoes(Math.min(Number(body.limite) || 15, 40)));
     if (action === "aplicar_custos") { const { data, error } = await db.rpc("bo_aplicar_custos"); if (error) throw error; return json({ pedidos: data }); }
     if (action === "fretes") return json(await fretes(Math.min(Number(body.limite) || 60, 100)));
-    if (action === "envios") return json(await envios(Math.min(Number(body.limite) || 40, 80)));
+    if (action === "envios") return json(await envios(Math.min(Number(body.limite) || 40, 80), !!body.abertos));
     if (action === "anuncios") return json(await anuncios());
     if (action === "pendencias_ml") return json(await pendenciasMl());
     if (action === "anuncio_status") return json(await statusAnuncio(String(body.item_id), String(body.status)));
