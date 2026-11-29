@@ -2380,6 +2380,9 @@ function ehBonificacao(p) {
 }
 /* Pedido com reembolso parcial (ex.: 2 unidades, 1 devolvida): o ML mantém a quantidade original, mas o valor pago cai.
    A quantidade líquida é o valor pago ÷ preço unitário. */
+/* Anúncio que é kit do MESMO produto: cada venda baixa N unidades (config.mlKit = { item_id: N }). Ex.: Creatina Sanavita Kit 2 Unidades. */
+const multKit = it => Math.max(1, Number((DB?.config?.mlKit || {})[it?.item_id]) || 1);
+const multPedido = o => multKit(o?.items?.[0]);
 const pedidoValido = o => o.status === 'paid' || o.status === 'partially_refunded';
 function qtdLiquida(o, it) {
   const q = it.qty || 1;
@@ -2393,7 +2396,7 @@ function mlAnalisar() {
   for (const o of pedidos) {
     const data = dataBR(o.date_created);
     for (const it of o.items || []) {
-      const qtd = qtdLiquida(o, it), cands = candidatosMl(it);
+      const qtd = qtdLiquida(o, it) * multKit(it), cands = candidatosMl(it);
       const base = { o, it, prod: cands[0] || null, qtd, data, ids: [] };
       if (!cands.length) { linhas.push({ ...base, estado: 'semprod' }); continue; }
       const jaU = DB.estoque.filter(u => u.mlPedido === o.id);
@@ -2578,7 +2581,7 @@ function pendencias() {
     const lancar = c('nova') + c('dup') + c('bonif'), rev = c('semestoque') + c('semprod') + c('prov') + c('revisar');
     if (lancar + rev) add(rev ? 'alta' : 'media', `${lancar + rev} pedido(s) do ML para conferir`, `${lancar} para lançar (já têm estoque ou venda parecida)${rev ? `, ${c('semestoque')} sem unidade, ${c('semprod')} sem produto, ${c('prov')} prováveis` : ''}.`, 'conferir', 'Conferir');
     const m = {};
-    for (const o of ML.pedidos) { if (!pedidoValido(o)) continue; const k = dataBR(o.date_created).slice(0, 7); for (const it of o.items || []) m[k] = (m[k] || 0) + qtdLiquida(o, it); }
+    for (const o of ML.pedidos) { if (!pedidoValido(o)) continue; const k = dataBR(o.date_created).slice(0, 7); for (const it of o.items || []) m[k] = (m[k] || 0) + qtdLiquida(o, it) * multKit(it); }
     for (const u of DB.estoque) { if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda || u.mlPerdido) continue; const k = u.dVenda.slice(0, 7); if (k in m) m[k]--; else m[k] = -1; }
     const dif = Object.values(m).reduce((t, v) => t + Math.abs(v), 0);
     if (dif) add('media', 'Vendas do ML e do site não batem', `${dif} unidade(s) de diferença no mês a mês. Veja o painel em Dados e backup.`, 'go:config', 'Ver');
@@ -2686,8 +2689,8 @@ function alinharUnidadesML() {
     const ativos = us.filter(u => !u.mlPerdido), perd = us.filter(u => u.mlPerdido);
     const alvos = [];
     if (pedidoValido(o)) {
-      const q = Math.max(1, Math.min(ativos.length, c.un));
-      for (const u of ativos) alvos.push([u, { venda: it.unit_price, taxa: c.receita ? r5((c.tarifa + c.parcel) / c.receita) : 0, frete: r2(c.frete / q) }]);
+      const mk = multPedido(o), q = Math.max(1, Math.min(ativos.length, c.un * mk));
+      for (const u of ativos) alvos.push([u, { venda: r2(it.unit_price / mk), taxa: c.receita ? r5((c.tarifa + c.parcel) / c.receita) : 0, frete: r2(c.frete / q) }]);
     }
     // reembolsado sem o produto voltar: não entra receita; fica o custo do produto e o que o ML não devolveu (frete, tarifa)
     const resto = o.status === 'cancelled' ? Math.max(0, c.tarifa + c.parcel + c.frete) : 0;
@@ -2718,10 +2721,10 @@ function devolucoesML() {
     const us = lig[o.id]; if (!us) continue;
     let extra = [];
     if (o.status === 'cancelled') extra = us;
-    else if (o.status === 'partially_refunded' && o.items?.[0]) { const q = qtdLiquida(o, o.items[0]); if (us.length > q) extra = us.slice(q); }
+    else if (o.status === 'partially_refunded' && o.items?.[0]) { const q = qtdLiquida(o, o.items[0]) * multPedido(o); if (us.length > q) extra = us.slice(q); }
     else if (o.status === 'paid') {
       // mesma venda lançada duas vezes (duas abas/aparelhos lançaram ao mesmo tempo): as unidades a mais voltam ao estoque
-      const q = (o.items || []).reduce((t, it) => t + (it.qty || 1), 0);
+      const q = (o.items || []).reduce((t, it) => t + (it.qty || 1) * multKit(it), 0);
       if (us.length > q) { auto.push({ o, us: [...us].sort((a, b) => String(a.id).localeCompare(String(b.id))).slice(q), motivo: 'a venda tinha sido lançada duas vezes' }); continue; }
     }
     if (!extra.length) continue;
@@ -3088,7 +3091,7 @@ function mlDivergencias() {
   const lin = k => m[k] = m[k] || { mu: 0, mv: 0, su: 0, sv: 0 };
   for (const o of ML.pedidos) {
     if (!pedidoValido(o)) continue;
-    for (const it of o.items || []) { const q = qtdLiquida(o, it), x = lin(dataBR(o.date_created).slice(0, 7)); x.mu += q; x.mv += (it.unit_price || 0) * q; }
+    for (const it of o.items || []) { const q = qtdLiquida(o, it), x = lin(dataBR(o.date_created).slice(0, 7)); x.mu += q * multKit(it); x.mv += (it.unit_price || 0) * q; }
   }
   for (const u of DB.estoque) {
     if (u.status !== 'vendido' || u.vendaFisica || !u.dVenda || u.mlPerdido) continue;
@@ -3937,30 +3940,26 @@ function modalDivergencia(linhas, difs) {
   <div class="table-wrap livre" style="margin-top:10px;max-height:40vh;overflow:auto"><table><thead><tr><th>Produto</th><th class="num">Na prateleira (total)</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead><tbody>
   ${difs.map(({ p, n, d }) => `<tr><td>${esc(p.nome)}</td><td class="num">${n - d}</td><td class="num">${n}</td><td class="num ${d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`).join('')}
   </tbody></table></div>
-  <p class="hint" style="margin-top:10px"><b>Copiar relatório para o Claude</b>: copia um texto com as compras, saídas, separados e devoluções de cada produto com diferença. Cole no chat do Claude e peça para achar o motivo. <b>Salvar como divergente</b> registra a conferência sem mexer no estoque. <b>Ajustar o estoque</b> dá baixa nas faltas (como "Ajuste de estoque") e lança as sobras como bonificação.</p>`;
+  <p class="hint" style="margin-top:10px"><b>Copiar relatório para o Claude</b>: copia um texto com as compras, saídas, separados e devoluções de cada produto com diferença. Cole no chat do Claude e peça para achar o motivo. <b>Salvar como divergente</b> registra a conferência sem mexer no estoque. <b>Ajustar o estoque</b> (quando não achar a causa): o que falta vira baixa no estoque, motivo "Diferença na contagem" (aba Vendas → Baixas), e o que sobra entra como bonificação.</p>`;
   abrirModal({
     titulo: 'Conferência com diferença', corpo, largura: 760, dados: { conf: { linhas, difs } },
     rodape: `<button class="btn btn-soft" data-action="confAjustar">Ajustar o estoque</button><button class="btn btn-soft" data-action="confSalvarDiv">Salvar como divergente</button><button class="btn btn-dark" data-action="confCopiar">${ic('clipboard', 16)} Copiar relatório para o Claude</button>`,
   });
 }
 function aplicarConferencia(difs) {
+  // sem causa encontrada: o que falta vira baixa no estoque ("Diferença na contagem", aba Baixas); o que sobra entra como bonificação (custo 0)
   const hoje = hojeISO();
-  let vf = DB.vendasFisicas.find(v => (v.pessoa || '').startsWith('Ajuste de estoque'));
-  if (!vf) { vf = { id: uid(), pessoa: 'Ajuste de estoque (a identificar)', pago: 0, data: hoje }; DB.vendasFisicas.push(vf); }
   let nf = 0, ns = 0;
   for (const { p, d } of difs) {
     const livres = unidadesDisponiveis(p.id);
     if (d < 0) {
-      const n = Math.min(-d, livres.length);
-      for (const u of [...livres].sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || '')).slice(0, n)) {
-        Object.assign(u, { status: 'vendido', unid: 0, dVenda: hoje, vendaFisica: vf.id, venda: null, taxa: 0, frete: 0, mlPedido: null });
-      }
-      nf += n;
+      const sel = [...livres].sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || '')).slice(0, Math.min(-d, livres.length));
+      moverParaBaixa(sel, 'ajuste', 'Diferença na contagem'); nf += sel.length;
     } else {
       const modelo = livres[0] || DB.estoque.filter(i => i.produto === p.id).sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || ''))[0];
       for (let k = 0; k < d; k++) {
         const base = modelo ? { ...modelo } : { produto: p.id, venda: null, taxa: null, frete: null };
-        delete base.nfCompra;
+        delete base.nfCompra; delete base.baixaMotivo; delete base.devRecebida; delete base.mlEst; delete base.mlPerdido; delete base.sim;
         DB.estoque.push({ ...base, id: uid(), fornecedor: 'Bonificação', custo: 0, nf: null, lote: null, validade: null, dCompra: hoje, status: 'avenda', unid: 1, dVenda: null, vendaFisica: null, mlPedido: null });
       }
       ns += d;
@@ -3969,7 +3968,7 @@ function aplicarConferencia(difs) {
   DB.config.ultimaConferencia = hoje;
   try { localStorage.removeItem(CONF_LS); } catch (_) { /* sem cache */ }
   recalcPendencias();
-  commit(`Conferência concluída: ${plural(nf, 'baixa', 'baixas')} e ${plural(ns, 'sobra', 'sobras')}`);
+  commit(`Estoque ajustado: ${plural(nf, 'baixa', 'baixas')} (Vendas → Baixas, "Diferença na contagem") e ${plural(ns, 'bonificação', 'bonificações')}`);
 }
 
 /* ---------- Análise de compras do produto: última compra, melhor preço e comparação entre fornecedores ---------- */
