@@ -1163,14 +1163,14 @@ function vVendas() {
   const CP = comprasVendas(itens);
   if (U.soCompras) itens = itens.filter(i => CP.multi(CP.chave(i)));
   const q = norm(U.q);
-  if (q) itens = itens.filter(i => { const p = P[i.produto] || {}; return norm(`${p.nome} ${p.sku} ${p.fabricante} ${VF[i.vendaFisica]?.pessoa || ''}`).includes(q); });
+  if (q) itens = itens.filter(i => { const p = P[i.produto] || {}; return norm(`${p.nome} ${p.sku} ${p.fabricante} ${VF[i.vendaFisica]?.pessoa || ''} ${CP.info[CP.chave(i)]?.codigo || ''} ${CP.info[CP.chave(i)]?.comprador || ''}`).includes(q); });
   const fat = sum(itens, i => i.venda), luc = sum(itens, lucro);
   const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis">
     <div class="kpi"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(fat)}</div><div class="kpi-s">${plural(itens.length, 'unidade', 'unidades')}</div></div>
     <div class="kpi"><div class="kpi-l">Lucro</div><div class="kpi-v">${brl(luc)}</div><div class="kpi-s">margem ${pct(fat ? luc / fat : null)}</div></div>
     <div class="kpi"><div class="kpi-l">Taxas ML</div><div class="kpi-v">${brl(sum(itens, i => (i.venda || 0) * (i.taxa || 0)))}</div><div class="kpi-s">tarifa + parcelamento${(n => n ? ` · ${n} estimada(s) até a fatura do ML` : '')(itens.filter(i => i.mlEst).length)}</div></div>
     <div class="kpi"><div class="kpi-l">Fretes</div><div class="kpi-v">${brl(sum(itens, i => i.frete))}</div></div></div></div>`;
-  const toolbar = `<div class="toolbar">${campoBusca('ven-q', 'vendas.q', U.q, 'Buscar produto ou cliente...')}
+  const toolbar = `<div class="toolbar">${campoBusca('ven-q', 'vendas.q', U.q, 'Buscar produto, cliente ou código...')}
     ${select('vendas.periodo', U.periodo, [...meses.map(m => [m, nomeMes(m)]), ...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período')}
     ${select('vendas.canal', U.canal, [['todos', 'Todos os canais'], ['ml', 'Mercado Livre'], ['fisica', 'Vendas físicas']], 'Canal')}
     ${U.tab === 'lista' ? `<label class="check"><input type="checkbox" data-bind="vendas.agrupar" ${U.agrupar ? 'checked' : ''}> Agrupar vendas iguais</label><label class="check" title="Mostra só os pedidos em que o cliente comprou mais de um produto de uma vez"><input type="checkbox" data-bind="vendas.soCompras" ${U.soCompras ? 'checked' : ''}> Só compras com vários produtos</label>` : ''}</div>`;
@@ -1183,11 +1183,12 @@ function vVendas() {
     LOTES = grupos;
     const vistos = new Set(); let cor = 0;
     const tdCompra = i => {
-      const k = kc(i); if (!k) return { cls: '', td: '<td class="muted">—</td>' };
+      const k = kc(i);
+      if (!k) { const cod = CP.info[CP.chave(i)]?.codigo; return { cls: '', td: cod ? `<td class="muted" title="Código da venda no Mercado Livre">#${esc(cod)}</td>` : '<td class="muted">—</td>' }; }
       const x = CP.info[k], primeiro = !vistos.has(k);
       if (primeiro) { vistos.add(k); cor = (cor + 1) % 2; }
       const tit = esc(`${x.produtos.size} produtos (${x.un} un.) na mesma compra${x.codigo ? ' · pedido ' + x.codigo : ''}${x.comprador ? ' · ' + x.comprador : ''}`);
-      return { cls: `compra-multi compra-c${cor}${primeiro ? ' compra-ini' : ''}`, td: `<td title="${tit}">${primeiro ? `<span class="chip c-purple" style="gap:4px">${ic('cart', 12)} Mesma compra · ${x.produtos.size} produtos</span>${x.comprador ? `<div class="pm">${esc(x.comprador)}</div>` : ''}` : '<span class="hint">↳ mesma compra</span>'}</td>` };
+      return { cls: `compra-multi compra-c${cor}${primeiro ? ' compra-ini' : ''}`, td: `<td title="${tit}">${primeiro ? `<span class="chip c-purple" style="gap:4px">${ic('cart', 12)} Mesma compra · ${x.produtos.size} produtos</span><div class="pm">${[x.codigo ? '#' + esc(x.codigo) : '', esc(x.comprador || '')].filter(Boolean).join(' · ')}</div>` : `<span class="hint">↳ mesma compra${x.codigo ? ' #' + esc(x.codigo) : ''}</span>`}</td>` };
     };
     corpo = `<div class="table-wrap"><table><thead><tr><th>Qtd</th><th>D. Venda</th><th class="num">SKU</th><th>Produto</th><th class="num">Custo</th><th class="num">V. Venda</th><th class="num">Taxa ML</th><th class="num">Frete</th><th class="num">Lucro</th><th class="num">Margem</th><th>Canal</th><th>Pedido</th><th>Compra</th><th></th></tr></thead><tbody>
     ${grupos.slice(0, U.limite).map((g, k) => { const i = g.it, c = tdCompra(i); return `<tr class="clic ${c.cls}" data-action="editarLote" data-lote="${k}"><td><span class="qtd">${g.ids.length}</span></td><td>${fdata(i.dVenda)}</td><td class="num muted">${P[i.produto]?.sku ?? '—'}</td>${celulaProduto(i, P)}<td class="num">${brl(i.custo)}</td><td class="num">${brl(i.venda)}</td><td class="num">${pct(i.taxa)}</td><td class="num">${brl(i.frete)}</td>${tdLucro(i)}<td class="num">${pct(margem(i))}</td><td>${i.vendaFisica ? chip('pessoa', VF[i.vendaFisica]?.pessoa || 'Venda física') : '<span class="chip c-yellow">Mercado Livre</span>'}</td>${c.td}<td class="muted">${fdata(i.dCompra)}</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button><button class="ghost-ic" data-action="editarLote" data-lote="${k}" aria-label="Editar">${ic('edit', 16)}</button></div></td></tr>`; }).join('') || vazioLinha(14, U.soCompras ? 'Nenhuma compra com vários produtos neste período.' : 'Nenhuma venda neste período.')}
