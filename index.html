@@ -203,6 +203,11 @@ tbody tr:hover td{background:#fcfbff}
 .ghost-ic:hover{background:#f1f1f5;color:var(--text)}
 tr.total td{font-weight:500;background:#fbfbfd;border-top:1px solid var(--line);position:sticky;bottom:0}
 tr.clic{cursor:pointer}
+tr.compra-multi td:first-child{box-shadow:inset 4px 0 0 #8b5cf6}
+tr.compra-multi.compra-c0 td:first-child{box-shadow:inset 4px 0 0 #c4a8f5}
+tr.compra-multi td{background:#faf7ff}
+tr.compra-multi:not(.compra-ini) td{border-top-color:transparent}
+tr.compra-ini td{border-top:2px solid #e4d9fa}
 .fazer-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
 @media(max-width:900px){.fazer-grid{grid-template-columns:1fr}}
 .env-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-2);font-size:13.5px}
@@ -681,7 +686,7 @@ const UI = {
   estoque: { ord: {}, tab: 'avenda', q: '', fornecedor: '', mes: '', agrupar: true, limite: LIM.estoque },
   produtos: { tab: 'tabela', q: '', filtro: 'todos', ordem: 'sku', dir: 'asc', limite: LIM.produtos },
   compras: { q: '', abertas: {}, limite: LIM.compras },
-  vendas: { tab: 'lista', periodo: hojeISO().slice(0, 7), canal: 'todos', q: '', agrupar: true, limite: LIM.vendas },
+  vendas: { tab: 'lista', periodo: hojeISO().slice(0, 7), canal: 'todos', q: '', agrupar: true, soCompras: false, limite: LIM.vendas },
   fisicas: { tab: 'pendentes', q: '' },
   encomendas: { tab: 'abertas', q: '' },
   hoje: { data: hojeISO() },
@@ -754,11 +759,11 @@ function agruparSKU(itens) {
   });
 }
 const maisN = (txt, g, f) => g?.mix?.[f] > 1 ? `${txt} <span class="hint" title="Os lotes deste produto têm valores diferentes">+${g.mix[f] - 1}</span>` : txt;
-function agrupar(itens, ativo) {
+function agrupar(itens, ativo, extra) {
   if (!ativo) return itens.map(i => ({ ids: [i.id], it: i }));
   const m = new Map();
   for (const i of itens) {
-    const k = chaveLote(i);
+    const k = chaveLote(i) + (extra ? '|' + (extra(i) || '') : '');
     let g = m.get(k);
     if (!g) { g = { ids: [], it: i }; m.set(k, g); }
     g.ids.push(i.id);
@@ -1122,6 +1127,30 @@ function filtroPeriodo(periodo, data) {
   if (periodo.startsWith('ano:')) return (data || '').startsWith(periodo.slice(4));
   return (data || '').startsWith(periodo);
 }
+/* Compras com vários produtos: no ML, pedidos do mesmo carrinho têm o mesmo pack_id (e o mesmo envio);
+   na venda física, é a própria venda. Devolve, por unidade, a chave da compra e quantos produtos ela tem. */
+function comprasVendas(itens) {
+  const ped = {}; for (const o of ML.pedidos || []) ped[o.id] = o;
+  const chave = i => {
+    if (i.vendaFisica) return 'vf:' + i.vendaFisica;
+    if (!i.mlPedido) return null;
+    const o = ped[i.mlPedido];
+    return o?.pack_id ? 'pk:' + o.pack_id : o?.shipping_id ? 'env:' + o.shipping_id : 'ped:' + i.mlPedido;
+  };
+  const info = {};   // chave -> { produtos:Set, un, comprador, pack }
+  const deUn = {};
+  for (const i of DB.estoque) {
+    if (i.status !== 'vendido') continue;
+    const k = chave(i); if (!k) continue;
+    deUn[i.id] = k;
+    const x = info[k] = info[k] || { produtos: new Set(), un: 0, comprador: '', codigo: '' };
+    x.produtos.add(i.produto); x.un++;
+    const o = i.mlPedido && ped[i.mlPedido];
+    if (o) { x.comprador = o.buyer_nickname || x.comprador; x.codigo = String(o.pack_id || o.id); }
+  }
+  const multi = k => k && info[k] && info[k].produtos.size > 1;
+  return { chave: i => deUn[i.id] || null, info, multi };
+}
 function vVendas() {
   const U = UI.vendas, P = mapaProdutos(), VF = mapaVF();
   const todas = DB.estoque.filter(i => i.status === 'vendido' && i.dVenda);
@@ -1130,6 +1159,9 @@ function vVendas() {
   let itens = todas.filter(i => filtroPeriodo(U.periodo, i.dVenda));
   if (U.canal === 'ml') itens = itens.filter(i => !i.vendaFisica);
   if (U.canal === 'fisica') itens = itens.filter(i => i.vendaFisica);
+  if (U.tab === 'lista') garantirPedidosML();
+  const CP = comprasVendas(itens);
+  if (U.soCompras) itens = itens.filter(i => CP.multi(CP.chave(i)));
   const q = norm(U.q);
   if (q) itens = itens.filter(i => { const p = P[i.produto] || {}; return norm(`${p.nome} ${p.sku} ${p.fabricante} ${VF[i.vendaFisica]?.pessoa || ''}`).includes(q); });
   const fat = sum(itens, i => i.venda), luc = sum(itens, lucro);
@@ -1141,14 +1173,24 @@ function vVendas() {
   const toolbar = `<div class="toolbar">${campoBusca('ven-q', 'vendas.q', U.q, 'Buscar produto ou cliente...')}
     ${select('vendas.periodo', U.periodo, [...meses.map(m => [m, nomeMes(m)]), ...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período')}
     ${select('vendas.canal', U.canal, [['todos', 'Todos os canais'], ['ml', 'Mercado Livre'], ['fisica', 'Vendas físicas']], 'Canal')}
-    ${U.tab === 'lista' ? `<label class="check"><input type="checkbox" data-bind="vendas.agrupar" ${U.agrupar ? 'checked' : ''}> Agrupar vendas iguais</label>` : ''}</div>`;
+    ${U.tab === 'lista' ? `<label class="check"><input type="checkbox" data-bind="vendas.agrupar" ${U.agrupar ? 'checked' : ''}> Agrupar vendas iguais</label><label class="check" title="Mostra só os pedidos em que o cliente comprou mais de um produto de uma vez"><input type="checkbox" data-bind="vendas.soCompras" ${U.soCompras ? 'checked' : ''}> Só compras com vários produtos</label>` : ''}</div>`;
   let corpo;
   if (U.tab === 'lista') {
-    itens.sort((a, b) => b.dVenda.localeCompare(a.dVenda) || (P[a.produto]?.sku ?? 1e9) - (P[b.produto]?.sku ?? 1e9));
-    const grupos = agrupar(itens, U.agrupar);
+    // itens da mesma compra ficam juntos na tabela
+    const kc = i => CP.multi(CP.chave(i)) ? CP.chave(i) : '';
+    itens.sort((a, b) => b.dVenda.localeCompare(a.dVenda) || kc(b).localeCompare(kc(a)) || (P[a.produto]?.sku ?? 1e9) - (P[b.produto]?.sku ?? 1e9));
+    const grupos = agrupar(itens, U.agrupar, kc);
     LOTES = grupos;
-    corpo = `<div class="table-wrap"><table><thead><tr><th>Qtd</th><th>D. Venda</th><th class="num">SKU</th><th>Produto</th><th class="num">Custo</th><th class="num">V. Venda</th><th class="num">Taxa ML</th><th class="num">Frete</th><th class="num">Lucro</th><th class="num">Margem</th><th>Canal</th><th>Compra</th><th></th></tr></thead><tbody>
-    ${grupos.slice(0, U.limite).map((g, k) => { const i = g.it; return `<tr class="clic" data-action="editarLote" data-lote="${k}"><td><span class="qtd">${g.ids.length}</span></td><td>${fdata(i.dVenda)}</td><td class="num muted">${P[i.produto]?.sku ?? '—'}</td>${celulaProduto(i, P)}<td class="num">${brl(i.custo)}</td><td class="num">${brl(i.venda)}</td><td class="num">${pct(i.taxa)}</td><td class="num">${brl(i.frete)}</td>${tdLucro(i)}<td class="num">${pct(margem(i))}</td><td>${i.vendaFisica ? chip('pessoa', VF[i.vendaFisica]?.pessoa || 'Venda física') : '<span class="chip c-yellow">Mercado Livre</span>'}</td><td class="muted">${fdata(i.dCompra)}</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button><button class="ghost-ic" data-action="editarLote" data-lote="${k}" aria-label="Editar">${ic('edit', 16)}</button></div></td></tr>`; }).join('') || vazioLinha(13, 'Nenhuma venda neste período.')}
+    const vistos = new Set(); let cor = 0;
+    const tdCompra = i => {
+      const k = kc(i); if (!k) return { cls: '', td: '<td class="muted">—</td>' };
+      const x = CP.info[k], primeiro = !vistos.has(k);
+      if (primeiro) { vistos.add(k); cor = (cor + 1) % 2; }
+      const tit = esc(`${x.produtos.size} produtos (${x.un} un.) na mesma compra${x.codigo ? ' · pedido ' + x.codigo : ''}${x.comprador ? ' · ' + x.comprador : ''}`);
+      return { cls: `compra-multi compra-c${cor}${primeiro ? ' compra-ini' : ''}`, td: `<td title="${tit}">${primeiro ? `<span class="chip c-purple" style="gap:4px">${ic('cart', 12)} Mesma compra · ${x.produtos.size} produtos</span>${x.comprador ? `<div class="pm">${esc(x.comprador)}</div>` : ''}` : '<span class="hint">↳ mesma compra</span>'}</td>` };
+    };
+    corpo = `<div class="table-wrap"><table><thead><tr><th>Qtd</th><th>D. Venda</th><th class="num">SKU</th><th>Produto</th><th class="num">Custo</th><th class="num">V. Venda</th><th class="num">Taxa ML</th><th class="num">Frete</th><th class="num">Lucro</th><th class="num">Margem</th><th>Canal</th><th>Pedido</th><th>Compra</th><th></th></tr></thead><tbody>
+    ${grupos.slice(0, U.limite).map((g, k) => { const i = g.it, c = tdCompra(i); return `<tr class="clic ${c.cls}" data-action="editarLote" data-lote="${k}"><td><span class="qtd">${g.ids.length}</span></td><td>${fdata(i.dVenda)}</td><td class="num muted">${P[i.produto]?.sku ?? '—'}</td>${celulaProduto(i, P)}<td class="num">${brl(i.custo)}</td><td class="num">${brl(i.venda)}</td><td class="num">${pct(i.taxa)}</td><td class="num">${brl(i.frete)}</td>${tdLucro(i)}<td class="num">${pct(margem(i))}</td><td>${i.vendaFisica ? chip('pessoa', VF[i.vendaFisica]?.pessoa || 'Venda física') : '<span class="chip c-yellow">Mercado Livre</span>'}</td>${c.td}<td class="muted">${fdata(i.dCompra)}</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button><button class="ghost-ic" data-action="editarLote" data-lote="${k}" aria-label="Editar">${ic('edit', 16)}</button></div></td></tr>`; }).join('') || vazioLinha(14, U.soCompras ? 'Nenhuma compra com vários produtos neste período.' : 'Nenhuma venda neste período.')}
     </tbody></table></div>${botaoMais(grupos.length, 'vendas.limite', U.limite)}`;
   } else {
     const m = {};
@@ -1620,7 +1662,7 @@ function chipPagCompra(g) {
 function garantirPedidosML() {
   if (ML.pedidos || ML.hojeCarregando || ML.pedidosErro || !sessao()) return;
   ML.hojeCarregando = true;
-  mlChamar('status').then(async st => { ML.status = st; if (!st.connected) throw new Error('O Mercado Livre não está conectado.'); ML.pedidos = await mlListarTudo(); }).catch(e => { ML.pedidosErro = e.message || String(e); }).finally(() => { ML.hojeCarregando = false; if (['conciliacao', 'fluxo'].includes(UI.view)) render(); });
+  mlChamar('status').then(async st => { ML.status = st; if (!st.connected) throw new Error('O Mercado Livre não está conectado.'); ML.pedidos = await mlListarTudo(); }).catch(e => { ML.pedidosErro = e.message || String(e); }).finally(() => { ML.hojeCarregando = false; if (['conciliacao', 'fluxo', 'vendas'].includes(UI.view)) render(); });
 }
 function mlNaoLiberado() {
   garantirPedidosML();
@@ -2718,7 +2760,7 @@ function resumoDia(data, ateHora = 24) {
 const deltaHtml = (a, b, rot) => { if (!b) return `<div class="hoje-delta flat">${rot}: —</div>`; const p = (a - b) / b; return `<div class="hoje-delta ${p > 0.005 ? 'up' : p < -0.005 ? 'down' : 'flat'}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p * 100).toFixed(0)}% ${rot}</div>`; };
 function vHoje() {
   if (!ML.pedidos) {
-    if (!ML.hojeCarregando && sessao()) { ML.hojeCarregando = true; mlChamar('status').then(async st => { ML.status = st; if (st.connected) ML.pedidos = await mlListarTudo(); }).catch(e => toast(e.message, true)).finally(() => { ML.hojeCarregando = false; if (UI.view === 'hoje') render(); }); }
+    if (!ML.hojeCarregando && sessao()) { ML.hojeCarregando = true; mlChamar('status').then(async st => { ML.status = st; if (st.connected) ML.pedidos = await mlListarTudo(); }).catch(e => toast(e.message, true)).finally(() => { ML.hojeCarregando = false; if (['hoje', 'vendas'].includes(UI.view)) render(); }); }
     return `<div class="page">${pageHead('Vendas do dia', 'Carregando os pedidos do Mercado Livre...')}</div>`;
   }
   const hojeS = hojeISO(), d = UI.hoje.data || hojeS, ehHoje = d === hojeS;
@@ -2866,7 +2908,7 @@ async function mlAuto(opc = {}) {
     if (!ML.status.connected) return;
     ML.autoMsg = 'Sincronizando com o Mercado Livre...'; if (UI.view === 'config') render();
     // mostra já os pedidos guardados; se a sincronização travar, a tela não fica em "Carregando"
-    if (!ML.pedidos) { try { ML.pedidos = await mlListarTudo(); if (['hoje', 'config'].includes(UI.view)) render(); } catch (_) { /* segue para a sincronização */ } }
+    if (!ML.pedidos) { try { ML.pedidos = await mlListarTudo(); if (['hoje', 'config', 'vendas'].includes(UI.view)) render(); } catch (_) { /* segue para a sincronização */ } }
     await mlChamar('sync', { days: opc.dias || 10 });
     for (let k = 0; k < 6; k++) { const r = await mlChamar('fretes', { limite: 60 }); if (!r.restantes || !r.feitos) break; }
     try { await mlChamar('envios', { limite: 40 }); } catch (_) { /* função ainda sem a ação */ }
