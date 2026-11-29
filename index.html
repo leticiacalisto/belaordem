@@ -147,6 +147,7 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .aviso-lista .tx{flex:1;min-width:0}.aviso-lista .tx b{font-weight:500;display:block}
 .aviso-lista .tx.clic{cursor:pointer}.aviso-lista .tx.clic:hover b{color:var(--accent-ink)}
 .aviso-lista .niv-alta::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:6px;vertical-align:middle}
+.aviso-lista li.subs{padding:0 0 10px 27px;border-bottom:1px solid var(--line-2)}.aviso-lista li.subs ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}.aviso-lista li.subs li{padding:0;border:0}.aviso-lista li.subs .btn-link{font-size:13px;text-align:left}
 .pend-check{padding-top:2px}.pend-check input{width:17px;height:17px;cursor:pointer;accent-color:var(--accent)}
 .env-lista{max-height:420px;overflow:auto}
 .ml-name.clic{cursor:pointer}
@@ -197,8 +198,9 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 input:focus,select:focus,textarea:focus{border-color:#cbbdf6!important;box-shadow:0 0 0 3px var(--accent-soft)}
 .check{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;user-select:none}
 .check input{accent-color:var(--accent);width:14px;height:14px}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
-.tab{border:0;background:none;padding:8px 12px;font-size:14px;color:var(--muted);border-bottom:1.5px solid transparent;margin-bottom:-1px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.tabs{display:flex;gap:4px;box-shadow:inset 0 -1px 0 var(--line);margin-bottom:18px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{border:0;background:none;padding:8px 12px;font-size:14px;color:var(--muted);border-bottom:1.5px solid transparent;display:flex;gap:8px;align-items:center;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--text);border-bottom-color:var(--text);font-weight:500}
 .tab-n{font-size:12.5px;background:#f0f0f4;color:var(--muted);border-radius:10px;padding:1px 8px;font-weight:400}
@@ -987,15 +989,20 @@ function pendencias() {
     if (lancar + rev) add('conferir-ml', `${lancar}|${rev}`, rev ? 'alta' : 'media', `${plural(lancar + rev, 'pedido do ML para conferir', 'pedidos do ML para conferir')}`, [lancar ? `${lancar} para lançar` : '', c('semestoque') ? `${c('semestoque')} sem unidade no estoque` : '', c('semprod') ? `${c('semprod')} sem produto` : '', c('prov') ? `${c('prov')} prováveis` : ''].filter(Boolean).join(' · ') + '.', 'conferir', 'Conferir');
   }
   if (ML.anuncios?.length) {
+    const semV = [];
     for (const a of ML.anuncios) {
       if (a.tem_variacoes) continue;
       const p = anuncioProduto(a), c = p ? cotaAnuncio(a) : null, t = (a.titulo || '').slice(0, 60);
       if (a.status === 'active') {
-        if (!p) add('an-semv:' + a.item_id, 1, 'media', `Anúncio sem produto: ${t}`, 'Sem vínculo, preço, taxa e estoque não sincronizam. Abra e escolha o produto (ou pause, se não vende mais).', 'an:' + a.item_id, 'Abrir anúncio');
+        if (!p) semV.push(a);
         else if (c.site === 0 && a.qtd > 0) add('an-sem:' + a.item_id, a.qtd, 'alta', `Anúncio ativo sem estoque no site: ${t}`, `O ML mostra ${a.qtd} disponível(is) e o site não tem nenhuma. Risco de vender o que não tem.`, 'an:' + a.item_id, 'Abrir anúncio');
         else if (DB.config.mlEstoqueAuto === false && a.qtd !== c.cota) add('an-dif:' + a.item_id, `${a.qtd}|${c.cota}`, 'media', `Estoque diferente do ML: ${t}`, `ML ${a.qtd ?? '—'} · site ${c.cota}. O estoque automático está desligado.`, 'an:' + a.item_id, 'Abrir anúncio');
-      } else if (a.status === 'paused' && c && c.site > 0) add('an-paus:' + a.item_id, c.site, 'baixa', `Anúncio pausado com estoque no site: ${t}`, `${plural(c.site, 'unidade parada', 'unidades paradas')} no site. Ative o anúncio ou confira se é de propósito.`, 'an:' + a.item_id, 'Abrir anúncio');
+      } else if (a.status === 'paused' && c && c.cota > 0) add('an-paus:' + a.item_id, c.cota, 'baixa', `Anúncio pausado com estoque no site: ${t}`, `${plural(c.site, 'unidade parada', 'unidades paradas')} no site (dá para vender ${c.cota} neste anúncio). Ative o anúncio ou confira se é de propósito.`, 'an:' + a.item_id, 'Abrir anúncio');
     }
+  }
+  if (ML.anuncios?.length) {
+    const semV = ML.anuncios.filter(a => a.status === 'active' && !a.tem_variacoes && !anuncioProduto(a));
+    if (semV.length) { const x = { k: 'an-semv', sig: semV.map(a => a.item_id).sort().join(','), nivel: 'media', titulo: `${plural(semV.length, 'anúncio ativo', 'anúncios ativos')} sem produto no site`, detalhe: 'Sem vínculo, preço, taxa e estoque não sincronizam. Clique no anúncio para escolher o produto (ou pause, se não vende mais):', acao: 'estoque:anuncios', botao: 'Ver anúncios', checavel: true, subs: semV.map(a => ({ t: (a.titulo || '').slice(0, 56), acao: 'an:' + a.item_id })) }; out.push(x); }
   }
   { const prej = {}; DB.estoque.forEach(u => { if (u.status === 'avenda' && u.venda && lucro(u) != null && lucro(u) < 0) prej[u.produto] = u; });
     for (const [pid, u] of Object.entries(prej)) add('prej:' + pid, `${Math.round(u.venda * 100)}|${Math.round(lucro(u) * 100)}`, 'media', `Vendendo com prejuízo: ${(P[pid]?.nome || '').slice(0, 50)}`, `Preço ${brl(u.venda)} · lucro ${brl(lucro(u))} por unidade (custo médio, taxa e frete do ML). Revise o preço.`, 'prod:' + pid, 'Abrir produto'); }
@@ -1123,15 +1130,17 @@ function vInicio() {
     <p class="hint" style="margin:8px 0 0">${plural(envs.hoje.length + envs.amanha.length + envs.prox.length, 'envio aberto', 'envios abertos')} no total · contado por pacote, como no ML</p></div></section>`;
 
   // coluna da direita: avisos
+  const ligados = new Set(DB.estoque.filter(u => u.mlPedido).map(u => String(u.mlPedido))), chegou = DB.config.devChegou || {};
+  const dvInfo = (ML.pedidos || []).filter(o => dataBR(o.date_created) >= NF_DEV_DESDE && !chegou[o.id] && !ligados.has(String(o.id)) && (/returning/.test(o.envio_sub || '') || ['shipped', 'in_transit', 'ready_to_ship'].includes(o.devolucao?.retorno_envio)));
   const dvc = ML.pedidos?.length ? devolucoesML().conferir : [], nfs = ML.pedidos?.length ? devolucoesNF() : [], pends = pendAbertas();
   const CH = { chegou: ['c-green', 'Chegou'], caminho: ['c-blue', 'A caminho'], sem: ['c-orange', 'Sem devolução'] };
-  const cardDev = `<div class="card side-card aviso-card"><div class="side-head"><h2>Devoluções</h2>${dvc.length ? `<span class="badge-n">${dvc.length}</span>` : ''}</div>
-    ${dvc.length ? `<ul class="aviso-lista">${dvc.map(x => `<li><div class="tx"><b>${esc((P[x.us[0]?.produto]?.nome || x.o.items?.[0]?.title || '').slice(0, 46))}</b><div class="hint"><span class="chip ${CH[x.estado][0]}">${CH[x.estado][1]}</span> ${x.us.length} un. · venda de ${fdata(dataBR(x.o.date_created)).slice(0, 5)}</div></div><button class="btn btn-sm ${x.estado === 'caminho' ? 'btn-soft' : 'btn-dark'}" data-action="notifAcao" data-acao="mldevol">${x.estado === 'caminho' ? 'Chegou?' : 'Conferir'}</button></li>`).join('')}</ul>
+  const cardDev = `<div class="card side-card aviso-card"><div class="side-head"><h2>Devoluções</h2>${dvc.length + dvInfo.length ? `<span class="badge-n">${dvc.length + dvInfo.length}</span>` : ''}</div>
+    ${dvc.length + dvInfo.length ? `<ul class="aviso-lista">${dvInfo.map(o => `<li><div class="tx clic" data-action="mlAbrirPedido" data-id="${o.id}"><b>${esc((o.items?.[0]?.title || '').slice(0, 46))}</b><div class="hint"><span class="chip c-blue">A caminho</span> venda de ${fdata(dataBR(o.date_created)).slice(0, 5)} · o estoque já voltou no site</div></div><button class="btn btn-sm btn-soft" data-action="devChegou" data-id="${o.id}">Chegou</button></li>`).join('')}${dvc.map(x => `<li><div class="tx"><b>${esc((P[x.us[0]?.produto]?.nome || x.o.items?.[0]?.title || '').slice(0, 46))}</b><div class="hint"><span class="chip ${CH[x.estado][0]}">${CH[x.estado][1]}</span> ${x.us.length} un. · venda de ${fdata(dataBR(x.o.date_created)).slice(0, 5)}</div></div><button class="btn btn-sm ${x.estado === 'caminho' ? 'btn-soft' : 'btn-dark'}" data-action="notifAcao" data-acao="mldevol">${x.estado === 'caminho' ? 'Chegou?' : 'Conferir'}</button></li>`).join('')}</ul>
       <p class="hint" style="margin:8px 0 0">Quando o pacote chegar, confira o produto e o lote e confirme: só aí ele volta ao estoque.</p>` : '<p class="empty-note">Nenhuma devolução em aberto.</p>'}</div>`;
   const cardNF = `<div class="card side-card aviso-card"><div class="side-head"><h2>NF de devolução</h2>${nfs.length ? `<span class="badge-n">${nfs.length}</span>` : ''}</div>
     ${nfs.length ? `<ul class="aviso-lista">${nfs.slice(0, 12).map(x => `<li><label class="pend-check" title="Marcar a NF de devolução como emitida"><input type="checkbox" data-nfdev="${x.o.id}"></label><div class="tx clic" data-action="mlAbrirPedido" data-id="${x.o.id}"><b>${esc((x.o.items?.[0]?.title || '').slice(0, 46))}</b><div class="hint">venda #${x.o.pack_id || x.o.id} · ${fdata(dataBR(x.o.date_created))}</div></div></li>`).join('')}</ul>${nfs.length > 12 ? `<p class="hint">e mais ${nfs.length - 12}</p>` : ''}` : '<p class="empty-note">Nenhuma NF de devolução pendente.</p>'}</div>`;
   const cardPend = `<div class="card side-card aviso-card"><div class="side-head"><h2>Pendências</h2>${pends.length ? `<span class="badge-n">${pends.length}</span>` : ''}</div>
-    ${pends.length ? `<ul class="aviso-lista">${pends.map(x => `<li>${x.checavel ? `<label class="pend-check" title="Resolvido: tirar da lista"><input type="checkbox" data-pend="${esc(x.k)}"></label>` : `<span class="notif-dot ${x.nivel}" style="margin:6px 6px 0"></span>`}<div class="tx clic" data-action="notifAcao" data-acao="${esc(x.acao)}" title="${esc(x.botao)}"><b class="niv-${x.nivel}">${esc(x.titulo)}</b><div class="hint">${esc(x.detalhe)}</div></div></li>`).join('')}</ul>` : '<p class="empty-note">Nada pendente. 🎉</p>'}
+    ${pends.length ? `<ul class="aviso-lista">${pends.map(x => `<li>${x.checavel ? `<label class="pend-check" title="Resolvido: tirar da lista"><input type="checkbox" data-pend="${esc(x.k)}"></label>` : `<span class="notif-dot ${x.nivel}" style="margin:6px 6px 0"></span>`}<div class="tx clic" data-action="notifAcao" data-acao="${esc(x.acao)}" title="${esc(x.botao)}"><b class="niv-${x.nivel}">${esc(x.titulo)}</b><div class="hint">${esc(x.detalhe)}</div></div>${x.subs ? '' : ''}</li>${x.subs ? `<li class="subs"><ul>${x.subs.map(y => `<li><button class="btn-link" data-action="notifAcao" data-acao="${esc(y.acao)}">${esc(y.t)}</button></li>`).join('')}</ul></li>` : ''}`).join('')}</ul>` : '<p class="empty-note">Nada pendente. 🎉</p>'}
     ${Object.keys(pendFeitas()).length ? `<p class="hint" style="margin:8px 0 0"><button class="btn-link" data-action="pendRestaurar">Mostrar de novo as que marquei</button></p>` : ''}</div>`;
 
   const dataLonga = `${DIAS[agora.getDay()]}, ${agora.getDate()} de ${MESES[agora.getMonth()].toLowerCase()} de ${agora.getFullYear()}`;
@@ -5078,6 +5087,7 @@ const ACOES = {
   },
   mlAbrirPedido: el => modalPedidoML(el.dataset.id),
   nfDevFeita: el => { DB.config.nfDevOk = { ...(DB.config.nfDevOk || {}), [el.dataset.id]: hojeISO() }; fecharModal(); commit('NF de devolução marcada como emitida'); },
+  devChegou: el => { DB.config.devChegou = { ...(DB.config.devChegou || {}), [el.dataset.id]: hojeISO() }; commit('Devolução marcada como recebida. Confira o produto antes de vender de novo.'); },
   pendRestaurar: () => { DB.config.pendOk = {}; commit('Pendências marcadas voltaram para a lista'); },
   reporAbrir: () => { UI.repor.arquivados = false; modalReposicao(); },
   rpArquivados: () => { UI.repor.arquivados = !UI.repor.arquivados; modalReposicao(); },
