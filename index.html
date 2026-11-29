@@ -133,6 +133,14 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .hist-links{display:inline-flex;gap:6px;align-items:center;font-size:14px}.hist-links .btn-link.on{font-weight:600;text-decoration:underline}
 .tb-an td{white-space:normal}.tb-an td.num,.tb-an td.nw{white-space:nowrap}.tb-an th{padding:10px 8px}.tb-an td{padding:8px 8px}
+.parabens{background:linear-gradient(135deg,#fffbef,#fff4d2);border:1px solid #f5e1a6;border-radius:14px;padding:12px 16px;margin-bottom:12px;color:#5c4300}
+.share{display:inline-block;width:60px;height:6px;border-radius:3px;background:#efeaf9;margin-right:8px;vertical-align:middle;overflow:hidden}.share span{display:block;height:100%;background:var(--accent)}
+.mini-list li.clic{cursor:pointer}.mc-varp{white-space:normal;max-width:240px;margin-top:3px;font-size:12px}
+.meta-mkt{padding:18px 22px;background:linear-gradient(135deg,#faf7ff,#f1ebfd);border:1px solid #dacff5}
+.mm-top{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:flex-start}.mm-v{font-size:26px;font-weight:600;margin:6px 0 2px}
+.mm-metas{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.mm-barra{height:12px;border-radius:6px;background:#e9e3f7;margin:14px 0 8px;overflow:hidden}.mm-barra span{display:block;height:100%;border-radius:6px}
+.mm-pe{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ic-btn{display:inline-flex;align-items:center;gap:6px;padding:0 12px}.ic-btn.on{border-color:var(--accent);color:var(--accent-ink)}
 .filtro-chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);color:var(--accent-ink)}.filtro-chip .btn-link{font-size:16px;line-height:1}
 .kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.k6{grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -654,7 +662,7 @@ function salvar() {
   }
   agendarNuvem();
 }
-function commit(msg) { CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; salvar(); render(); if (msg) toast(msg); try { agendarResumoEmpresa(); } catch (e) { /* ainda não carregou */ } }
+function commit(msg) { CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; HIST_COMPRAS = null; salvar(); render(); if (msg) toast(msg); try { agendarResumoEmpresa(); } catch (e) { /* ainda não carregou */ } }
 
 /* ---------- cálculos (as fórmulas do Notion) ---------- */
 /* Custo usado em lucro, margem e custo das vendas: SEMPRE o custo médio do produto, das unidades que ainda estão em estoque
@@ -664,7 +672,7 @@ function commit(msg) { CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; 
    estoque num dia = compras recebidas até aquele dia, tirando as mais antigas na quantidade que já saiu antes dele.
    Custo usado = média desse estoque (bonificação entra a R$ 0). Sem estoque: média da última compra (sem bonificação).
    O custo da nota de cada unidade continua guardado e vale só para compras e pagamentos a fornecedor. */
-let CUSTO_MEDIO = null, CUSTO_DIA = null, CUSTO_BASE = null;
+let CUSTO_MEDIO = null, CUSTO_DIA = null, CUSTO_BASE = null, HIST_COMPRAS = null;
 function baseCusto() {
   if (CUSTO_BASE) return CUSTO_BASE;
   const por = {};
@@ -823,7 +831,7 @@ const UI = {
   view: 'hoje',
   estoque: { ord: {}, tab: 'avenda', q: '', fornecedor: '', mes: '', agrupar: true, limite: LIM.estoque },
   produtos: { tab: 'tabela', q: '', filtro: 'todos', ordem: 'disp', dir: 'desc', kpi: 'todos', cat: '', fab: '', limite: LIM.produtos },
-  compras: { q: '', abertas: {}, limite: LIM.compras },
+  compras: { q: '', abertas: {}, limite: LIM.compras, vista: 'produto', fornPer: 'mes' },
   vendas: { tab: 'lista', periodo: hojeISO().slice(0, 7), canal: 'todos', q: '', agrupar: true, soCompras: false, limite: LIM.vendas },
   fisicas: { tab: 'pendentes', q: '' },
   encomendas: { tab: 'abertas', q: '' },
@@ -914,9 +922,9 @@ const vazioLinha = (cols, msg = 'Nenhum item encontrado.') => `<tr><td class="em
    Menu
    ========================================================= */
 const NAV = [
-  { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Início', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck']] },
-  { sec: 'Vendas', itens: [['marketing', 'Marketing e custos ML', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
-  { sec: 'Financeiro', itens: [['financeiro', 'Resumo', 'pie'], ['dre', 'DRE', 'trend'], ['fluxo', 'Fluxo de caixa', 'wallet'], ['rentabilidade', 'Lucro por produto', 'bars'], ['conciliacao', 'Conciliação', 'clipboard'], ['empresa', 'DRE da empresa', 'ext']] },
+  { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Início', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck'], ['rentabilidade', 'Lucro por produto', 'bars']] },
+  { sec: 'Vendas', itens: [['marketing', 'Marketing', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
+  { sec: 'Financeiro', itens: [['financeiro', 'Resumo', 'pie'], ['dre', 'DRE', 'trend'], ['fluxo', 'Fluxo de caixa', 'wallet'], ['conciliacao', 'Conciliação', 'clipboard'], ['empresa', 'DRE da empresa', 'ext']] },
 ];
 function renderNav() {
   const sv = statsVF();
@@ -1414,10 +1422,10 @@ function balancoEstoque(mes) {
   }
   const linhas = Object.values(g).filter(x => x.ini || x.ent || x.vend || x.baixa || x.fimQ).map(x => {
     const cm = x.fimQ ? custoNaData(x.pid, dia1) : null;
-    return { ...x, nome: P[x.pid]?.nome || '—', sku: P[x.pid]?.sku ?? '', ean: P[x.pid]?.ean || '', custoMedio: cm, valorFim: cm != null ? cm * x.fimQ : 0, margem: x.receita ? x.lucro / x.receita : null };
+    return { ...x, aj: x.fimQ - (x.ini + x.ent - x.vend - x.baixa), nome: P[x.pid]?.nome || '—', sku: P[x.pid]?.sku ?? '', ean: P[x.pid]?.ean || '', custoMedio: cm, valorFim: cm != null ? cm * x.fimQ : 0, margem: x.receita ? x.lucro / x.receita : null };
   }).sort((a, b) => b.valorFim - a.valorFim || a.nome.localeCompare(b.nome, 'pt-BR'));
   const tot = k => sum(linhas, x => x[k] || 0);
-  return { mes, ini, fim, linhas, tot: { ini: tot('ini'), ent: tot('ent'), vend: tot('vend'), baixa: tot('baixa'), fimQ: tot('fimQ'), valorFim: tot('valorFim'), receita: tot('receita'), cmv: tot('cmv'), lucro: tot('lucro') } };
+  return { mes, ini, fim, linhas, tot: { aj: tot('aj'), ini: tot('ini'), ent: tot('ent'), vend: tot('vend'), baixa: tot('baixa'), fimQ: tot('fimQ'), valorFim: tot('valorFim'), receita: tot('receita'), cmv: tot('cmv'), lucro: tot('lucro') } };
 }
 function modalExportarBalanco() {
   const h = hojeISO(), mesAtual = h.slice(0, 7), meses = [...new Set(DB.estoque.map(u => (u.dCompra || '').slice(0, 7)).filter(Boolean))].sort().reverse();
@@ -1437,10 +1445,10 @@ function baixarArquivo(nome, conteudo, tipo) {
   a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 function balancoPlanilha(b) {
-  const cab = ['SKU', 'EAN', 'Produto', 'Estoque inicial', 'Entradas', 'Vendas (un.)', 'Baixas/consumo (un.)', 'Estoque final', 'Custo médio final', 'Valor do estoque final', 'Faturamento', 'CMV', 'Lucro', 'Margem'];
+  const cab = ['SKU', 'EAN', 'Produto', 'Estoque inicial', 'Entradas', 'Vendas (un.)', 'Baixas/consumo (un.)', 'Ajustes (devoluções e acertos)', 'Estoque final', 'Custo médio final', 'Valor do estoque final', 'Faturamento', 'CMV', 'Lucro', 'Margem'];
   const esc2 = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const L = b.linhas.map(x => [x.sku, x.ean, x.nome, x.ini, x.ent, x.vend, x.baixa, x.fimQ, numBR(x.custoMedio), numBR(x.valorFim), numBR(x.receita), numBR(x.cmv), numBR(x.lucro), x.margem != null ? numBR(x.margem * 100, 1) + '%' : '']);
-  const t = b.tot; L.push(['', '', 'TOTAL', t.ini, t.ent, t.vend, t.baixa, t.fimQ, '', numBR(t.valorFim), numBR(t.receita), numBR(t.cmv), numBR(t.lucro), t.receita ? numBR(t.lucro / t.receita * 100, 1) + '%' : '']);
+  const L = b.linhas.map(x => [x.sku, x.ean, x.nome, x.ini, x.ent, x.vend, x.baixa, x.aj, x.fimQ, numBR(x.custoMedio), numBR(x.valorFim), numBR(x.receita), numBR(x.cmv), numBR(x.lucro), x.margem != null ? numBR(x.margem * 100, 1) + '%' : '']);
+  const t = b.tot; L.push(['', '', 'TOTAL', t.ini, t.ent, t.vend, t.baixa, t.aj, t.fimQ, '', numBR(t.valorFim), numBR(t.receita), numBR(t.cmv), numBR(t.lucro), t.receita ? numBR(t.lucro / t.receita * 100, 1) + '%' : '']);
   const csv = '﻿' + [`Balanço de estoque - ${nomeMes(b.mes)} (${fdata(b.ini)} a ${fdata(b.fim)}) - Bela Ordem`, '', cab.map(esc2).join(';'), ...L.map(r => r.map(esc2).join(';'))].join('\r\n');
   baixarArquivo(`balanco-estoque-${b.mes}.csv`, csv, 'text/csv;charset=utf-8');
   toast('Planilha do balanço baixada (abre no Excel)');
@@ -1448,16 +1456,16 @@ function balancoPlanilha(b) {
 function balancoPDF(b) {
   const t = b.tot, w = window.open('', '_blank');
   if (!w) return toast('O navegador bloqueou a janela do PDF. Libere pop-ups para o site.', true);
-  const tr = x => `<tr><td>${esc(String(x.sku))}</td><td>${esc(x.nome)}</td><td class="n">${x.ini}</td><td class="n">${x.ent}</td><td class="n">${x.vend}</td><td class="n">${x.baixa}</td><td class="n"><b>${x.fimQ}</b></td><td class="n">${brl(x.custoMedio)}</td><td class="n"><b>${brl(x.valorFim)}</b></td><td class="n">${brl(x.receita)}</td><td class="n">${brl(x.cmv)}</td><td class="n">${brl(x.lucro)}</td><td class="n">${pct(x.margem)}</td></tr>`;
+  const tr = x => `<tr><td>${esc(String(x.sku))}</td><td>${esc(x.nome)}</td><td class="n">${x.ini}</td><td class="n">${x.ent}</td><td class="n">${x.vend}</td><td class="n">${x.baixa}</td><td class="n">${x.aj || ''}</td><td class="n"><b>${x.fimQ}</b></td><td class="n">${brl(x.custoMedio)}</td><td class="n"><b>${brl(x.valorFim)}</b></td><td class="n">${brl(x.receita)}</td><td class="n">${brl(x.cmv)}</td><td class="n">${brl(x.lucro)}</td><td class="n">${pct(x.margem)}</td></tr>`;
   w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Balanço de estoque ${nomeMes(b.mes)} - Bela Ordem</title><style>
     body{font-family:Outfit,Segoe UI,Arial,sans-serif;color:#1d1d24;margin:28px;font-size:11px}h1{font-size:20px;margin:0 0 4px;font-weight:600}.sub{color:#6b6b76;margin-bottom:16px}
     .res{display:flex;gap:14px;margin:0 0 18px}.res div{border:1px solid #e3def3;border-radius:10px;padding:8px 12px;background:#faf8ff}.res span{display:block;color:#6b46c1;font-size:9.5px;text-transform:uppercase;letter-spacing:.06em}.res b{font-size:14px}
     table{border-collapse:collapse;width:100%}th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#6b6b76;border-bottom:1px solid #ccc;padding:5px 4px}td{padding:4px;border-bottom:1px solid #eee}.n{text-align:right;white-space:nowrap}tr.tot td{font-weight:600;border-top:1.5px solid #999}
     @page{size:A4 landscape;margin:12mm}</style></head><body>
-    <h1>Balanço de estoque · ${nomeMes(b.mes)}</h1><div class="sub">Bela Ordem · ${fdata(b.ini)} a ${fdata(b.fim)} · custo médio: a compra mais antiga sai primeiro · gerado em ${fdata(hojeISO())}</div>
+    <h1>Balanço de estoque · ${nomeMes(b.mes)}</h1><div class="sub">Bela Ordem · ${fdata(b.ini)} a ${fdata(b.fim)} · custo médio: a compra mais antiga sai primeiro · ajustes = devoluções que voltaram ao estoque e acertos de contagem · gerado em ${fdata(hojeISO())}</div>
     <div class="res"><div><span>Estoque inicial</span><b>${t.ini} un.</b></div><div><span>Entradas</span><b>${t.ent} un.</b></div><div><span>Vendas</span><b>${t.vend} un.</b></div><div><span>Baixas e consumo</span><b>${t.baixa} un.</b></div><div><span>Estoque final</span><b>${t.fimQ} un.</b></div><div><span>Valor do estoque final</span><b>${brl(t.valorFim)}</b></div><div><span>Faturamento</span><b>${brl(t.receita)}</b></div><div><span>CMV</span><b>${brl(t.cmv)}</b></div><div><span>Margem</span><b>${pct(t.receita ? t.lucro / t.receita : null)}</b></div></div>
-    <table><thead><tr><th>SKU</th><th>Produto</th><th class="n">Inicial</th><th class="n">Entradas</th><th class="n">Vendas</th><th class="n">Baixas</th><th class="n">Final</th><th class="n">Custo médio</th><th class="n">Valor final</th><th class="n">Faturamento</th><th class="n">CMV</th><th class="n">Lucro</th><th class="n">Margem</th></tr></thead>
-    <tbody>${b.linhas.map(tr).join('')}<tr class="tot"><td></td><td>Total</td><td class="n">${t.ini}</td><td class="n">${t.ent}</td><td class="n">${t.vend}</td><td class="n">${t.baixa}</td><td class="n">${t.fimQ}</td><td></td><td class="n">${brl(t.valorFim)}</td><td class="n">${brl(t.receita)}</td><td class="n">${brl(t.cmv)}</td><td class="n">${brl(t.lucro)}</td><td class="n">${pct(t.receita ? t.lucro / t.receita : null)}</td></tr></tbody></table>
+    <table><thead><tr><th>SKU</th><th>Produto</th><th class="n">Inicial</th><th class="n">Entradas</th><th class="n">Vendas</th><th class="n">Baixas</th><th class="n">Ajustes</th><th class="n">Final</th><th class="n">Custo médio</th><th class="n">Valor final</th><th class="n">Faturamento</th><th class="n">CMV</th><th class="n">Lucro</th><th class="n">Margem</th></tr></thead>
+    <tbody>${b.linhas.map(tr).join('')}<tr class="tot"><td></td><td>Total</td><td class="n">${t.ini}</td><td class="n">${t.ent}</td><td class="n">${t.vend}</td><td class="n">${t.baixa}</td><td class="n">${t.aj}</td><td class="n">${t.fimQ}</td><td></td><td class="n">${brl(t.valorFim)}</td><td class="n">${brl(t.receita)}</td><td class="n">${brl(t.cmv)}</td><td class="n">${brl(t.lucro)}</td><td class="n">${pct(t.receita ? t.lucro / t.receita : null)}</td></tr></tbody></table>
     <script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
@@ -1494,6 +1502,21 @@ function modalPrecosSimuladosML() {
   });
 }
 
+function drePDF() {
+  const mm = finBase(), { keys, L, soma } = dreLinhas(UI.dre.ano, mm), w = window.open('', '_blank');
+  if (!w) return toast('O navegador bloqueou a janela do PDF. Libere pop-ups para o site.', true);
+  const f = (v, t) => v == null || !isFinite(v) ? '—' : t && t.includes('pct') ? pct(v) : Math.round(v).toLocaleString('pt-BR');
+  const vis = L.filter(([, fn, t = '']) => t === 'sec' || /(^| )(b|total|pct)( |$)/.test(t) || keys.some(k => Math.abs(fn(mm[k]) || 0) >= 0.5)).filter((l, i, arr) => l[2] !== 'sec' || (arr[i + 1] && arr[i + 1][2] !== 'sec'));
+  const linhas = vis.map(([rot, fn, t = '']) => fn ? `<tr class="${/(^| )(b|total)( |$)/.test(t) ? 'forte' : /sub/.test(t) ? 'subl' : ''}"><td>${esc(rot)}</td>${keys.map(k => `<td class="n">${f(fn(mm[k]), t)}</td>`).join('')}<td class="n tot">${f(fn(soma), t)}</td></tr>` : `<tr class="sec"><td colspan="${keys.length + 2}">${esc(rot)}</td></tr>`).join('');
+  w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>DRE ${UI.dre.ano} - Bela Ordem</title><style>
+    body{font-family:Outfit,Segoe UI,Arial,sans-serif;color:#1d1d24;margin:24px;font-size:10px}h1{font-size:20px;margin:0 0 4px;font-weight:600}.sub{color:#6b6b76;margin-bottom:14px}
+    table{border-collapse:collapse;width:100%}th{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#6b6b76;border-bottom:1px solid #bbb;padding:5px 4px;text-align:right}th:first-child{text-align:left}
+    td{padding:4px;border-bottom:1px solid #eee}.n{text-align:right;white-space:nowrap}.tot{font-weight:600;background:#faf8ff}tr.forte td{font-weight:600}tr.subl td:first-child{padding-left:16px;color:#55555f}tr.sec td{background:#f4f2fa;color:#6b46c1;font-size:9px;text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+    @page{size:A4 landscape;margin:10mm}</style></head><body><h1>DRE ${UI.dre.ano}</h1><div class="sub">Bela Ordem · valores em R$ · gerado em ${fdata(hojeISO())}</div>
+    <table><thead><tr><th>R$</th>${keys.map(k => `<th>${MESES[+k.slice(5, 7) - 1].slice(0, 3)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${linhas}</tbody></table>
+    <script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
 /* =========================================================
    Compras
    ========================================================= */
@@ -1516,30 +1539,138 @@ function comprasAgrupadas() {
   }
   return lista.sort((a, b) => (b.dFim || '').localeCompare(a.dFim || ''));
 }
+/* ---------- Compras: histórico de preço pago por produto (por nota), análises e fornecedores ----------
+   preço da compra = custo médio das unidades PAGAS daquela nota (bonificação e custo zero não entram) */
+const ehBonif = u => norm(u.fornecedor || '').startsWith('bonifica') || !(u.custo > 0);
+function historicoCompras() {
+  if (HIST_COMPRAS && HIST_COMPRAS.de === DB.estoque && HIST_COMPRAS.n === DB.estoque.length) return HIST_COMPRAS.m;
+  const g = {};
+  for (const u of DB.estoque) {
+    if (!u.dCompra || ehBonif(u)) continue;
+    const k = `${u.produto}|${u.nf || ''}|${u.fornecedor || ''}`;
+    const x = g[k] = g[k] || { pid: u.produto, nf: u.nf || '', forn: u.fornecedor || '', d: u.dCompra, n: 0, total: 0 };
+    x.n++; x.total += u.custo; if (u.dCompra < x.d) x.d = u.dCompra;
+  }
+  const m = {};
+  for (const x of Object.values(g)) { x.preco = x.total / x.n; (m[x.pid] = m[x.pid] || []).push(x); }
+  for (const l of Object.values(m)) l.sort((a, b) => a.d.localeCompare(b.d) || a.nf.localeCompare(b.nf));
+  HIST_COMPRAS = { de: DB.estoque, n: DB.estoque.length, m };
+  return m;
+}
+/* última compra paga do produto (antes de uma data, opcional) e a variação em relação à anterior */
+function ultimaCompra(pid, antesDe = null, semNF = null) {
+  const l = (historicoCompras()[pid] || []).filter(x => (!antesDe || x.d <= antesDe) && (semNF == null || x.nf !== semNF));
+  return l.length ? l[l.length - 1] : null;
+}
+function variacaoCompra(pid) {
+  const l = historicoCompras()[pid] || []; if (!l.length) return null;
+  const u = l[l.length - 1], a = l.length > 1 ? l[l.length - 2] : null;
+  return { u, a, dif: a ? u.preco - a.preco : null, pct: a && a.preco ? (u.preco - a.preco) / a.preco : null, primeira: l[0], pctTotal: l[0].preco ? (u.preco - l[0].preco) / l[0].preco : null, n: l.length };
+}
+const chipVar = (p, dif) => p == null || Math.abs(p) < 0.005 ? '<span class="chip">igual</span>' : p > 0 ? `<span class="chip c-red">▲ ${pct(p)}${dif != null ? ` · +${brl(dif)}` : ''}</span>` : `<span class="chip c-green">▼ ${pct(-p)}${dif != null ? ` · −${brl(-dif)}` : ''}</span>`;
+function fornecedoresRanking(de, ate) {
+  const f = {}, hist = historicoCompras();
+  for (const u of DB.estoque) {
+    if (!u.dCompra || u.dCompra < de || u.dCompra > ate || !u.fornecedor || norm(u.fornecedor).startsWith('bonifica')) continue;
+    const x = f[u.fornecedor] = f[u.fornecedor] || { nome: u.fornecedor, total: 0, un: 0, nfs: new Set(), prods: new Set(), boni: 0, melhor: 0, comparados: 0 };
+    if (u.custo > 0) { x.total += u.custo; x.un++; } else x.boni++;
+    x.nfs.add(u.nf || '—'); x.prods.add(u.produto);
+  }
+  // melhor preço: em cada produto comprado de mais de um fornecedor no período, quem teve o menor preço médio
+  for (const [pid, l] of Object.entries(hist)) {
+    const per = l.filter(x => x.d >= de && x.d <= ate), pf = {};
+    per.forEach(x => { const y = pf[x.forn] = pf[x.forn] || { t: 0, n: 0 }; y.t += x.total; y.n += x.n; });
+    const fs = Object.entries(pf); if (fs.length < 2) continue;
+    const min = Math.min(...fs.map(([, y]) => y.t / y.n));
+    for (const [nome, y] of fs) { if (!f[nome]) continue; f[nome].comparados++; if (y.t / y.n <= min + 0.005) f[nome].melhor++; }
+  }
+  const l = Object.values(f).sort((a, b) => b.total - a.total), tot = sum(l, x => x.total);
+  l.forEach(x => { x.share = tot ? x.total / tot : 0; });
+  return { l, tot };
+}
 function vCompras() {
-  const U = UI.compras, P = mapaProdutos(), q = norm(U.q);
-  let lista = comprasAgrupadas();
-  if (q) lista = lista.filter(g => norm(`${g.nf} ${g.fornecedor} ${g.itens.map(i => P[i.produto]?.nome).join(' ')}`).includes(q));
-  const vis = lista.slice(0, U.limite);
-  const rows = vis.map(g => {
-    const aberta = U.abertas[g.chave];
-    const datas = g.dIni === g.dFim ? fdata(g.dIni) : `${fdata(g.dIni)} – ${fdata(g.dFim)}`;
-    let sub = '';
-    if (aberta) {
-      const porProd = {};
-      g.itens.forEach(i => {
-        const x = porProd[i.produto] = porProd[i.produto] || { n: 0, custo: 0, av: 0, val: new Set() };
-        x.n++; x.custo += i.custo || 0; if (i.status === 'avenda') x.av++; if (i.validade) x.val.add(i.validade);
-      });
-      sub = Object.entries(porProd).sort((a, b) => b[1].n - a[1].n).map(([pid, x]) => `<tr class="sub"><td></td><td colspan="2" class="prod"><div class="pn">${esc(P[pid]?.nome || '—')}</div></td><td class="num">${x.n} un.</td><td class="num">${brl(x.custo / x.n)} un.</td><td class="num">${x.av} à venda</td><td colspan="2" class="muted">Validade: ${[...x.val].sort().map(fdata).join(', ') || '—'}</td></tr>`).join('');
-    }
-    return `<tr class="clic" data-action="abrirCompra" data-chave="${esc(g.chave)}"><td class="muted">${ic(aberta ? 'chevronDown' : 'chevron', 16)}</td><td>${datas}</td><td>${chip('fornecedor', g.fornecedor)}</td><td>${esc(g.nf || 'Sem NF')}</td><td class="num">${g.itens.length}</td><td class="num">${brl(g.custo)}</td><td>${chipPagCompra(g)}</td><td class="num">${g.vendidos}/${g.itens.length} vendidos</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="editarCompra" data-chave="${esc(g.chave)}">Editar</button></div></td></tr>${sub}`;
-  }).join('');
-  return `<div class="page">${pageHead('Compras', 'Entradas de estoque agrupadas por nota fiscal', `<button class="btn" data-action="escolherXmlCompras">${ic('plus', 18)} Conferir notas (XMLs)</button><input type="file" id="arquivos-nfe-compra" accept=".xml,text/xml,application/xml" multiple hidden><button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
-  <div class="toolbar">${campoBusca('comp-q', 'compras.q', U.q, 'Buscar NF, fornecedor ou produto...')}</div>
-  <div class="table-wrap livre"><table><thead><tr><th></th><th>Data da compra</th><th>Fornecedor</th><th>NF</th><th class="num">Unidades</th><th class="num">Custo total</th><th>Pagamento</th><th class="num">Andamento</th><th></th></tr></thead><tbody>${rows || vazioLinha(9)}</tbody></table></div>
-  ${botaoMais(lista.length, 'compras.limite', U.limite)}
-  <p class="note">A data de compra dos itens migrados do Notion corresponde ao dia do cadastro. Use "Editar" para corrigir a data de uma NF inteira de uma vez.</p></div>`;
+  const U = UI.compras, P = mapaProdutos(), q = norm(U.q), vista = U.vista || 'produto', h = hojeISO(), mes = h.slice(0, 7), ano = h.slice(0, 4);
+  const hist = historicoCompras(), vars = Object.keys(hist).map(pid => ({ pid, ...variacaoCompra(pid) })).filter(x => x.u);
+  const subiram = vars.filter(x => x.pct > 0.005).length, desceram = vars.filter(x => x.pct < -0.005).length;
+  const rkMes = fornecedoresRanking(mes + '-01', h), rkAno = fornecedoresRanking(ano + '-01-01', h);
+  const compMes = comprasAgrupadas().filter(g => (g.dFim || '').startsWith(mes));
+  const bal = (k, rot, v, sub) => `<div class="kpi clic ${vista === k ? 'on' : ''}" data-action="set" data-path="compras.vista" data-value="${k}" role="button" tabindex="0"><div class="kpi-l">${rot}</div><div class="kpi-v">${v}</div><div class="kpi-s">${sub}</div></div>`;
+  const baloes = `<div class="card" style="margin-bottom:18px"><div class="kpis">
+    ${bal('produto', 'Por produto', Object.keys(hist).length, 'última compra, fornecedor e preço')}
+    ${bal('nf', 'Por nota fiscal', compMes.length, `notas em ${MESES[+mes.slice(5) - 1].toLowerCase()} · ${brl(sum(compMes, g => g.custo))}`)}
+    ${bal('precos', 'Variação de preço', `${subiram} ▲ · ${desceram} ▼`, 'última compra x anterior')}
+    ${bal('fornecedores', 'Fornecedores', rkMes.l[0] ? esc(rkMes.l[0].nome) : '—', rkMes.l[0] ? `top do mês · ${brl(rkMes.l[0].total)}` : 'sem compras no mês')}</div></div>`;
+  const parabens = (rk, quando) => rk.l[0] && rk.l[0].total > 0 ? `<div class="parabens">🏆 <b>Parabéns, ${esc(rk.l[0].nome)}!</b> Top fornecedor ${quando}: ${brl(rk.l[0].total)} em compras (${pct(rk.l[0].share)} do total)${rk.l[0].comparados ? `, melhor preço em ${rk.l[0].melhor} de ${rk.l[0].comparados} produtos comparados` : ''}. <button class="btn-link" data-action="copiarParabens" data-nome="${esc(rk.l[0].nome)}" data-quando="${esc(quando)}">copiar mensagem de agradecimento</button></div>` : '';
+  let corpo = '';
+  if (vista === 'produto') {
+    let l = vars.map(x => ({ ...x, nome: P[x.pid]?.nome || '—' }));
+    if (q) l = l.filter(x => norm(`${x.nome} ${P[x.pid]?.sku ?? ''} ${x.u.forn} ${x.u.nf}`).includes(q));
+    l.sort((a, b) => b.u.d.localeCompare(a.u.d) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    corpo = `<div class="toolbar">${campoBusca('comp-q', 'compras.q', U.q, 'Buscar produto, fornecedor ou NF...')}</div>
+      <div class="table-wrap livre"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th>Última compra</th><th>Fornecedor</th><th>NF</th><th class="num">Qtd</th><th class="num">Preço pago</th><th class="num">Compra anterior</th><th>Variação</th><th class="num">Compras</th></tr></thead><tbody>
+      ${l.slice(0, U.limite).map(x => `<tr class="clic" data-action="compraHistProduto" data-id="${x.pid}"><td class="num muted">${P[x.pid]?.sku ?? '—'}</td><td>${esc(x.nome)}</td><td>${fdata(x.u.d)}</td><td>${chip('fornecedor', x.u.forn)}</td><td class="muted">${esc(x.u.nf || '—')}</td><td class="num">${x.u.n}</td><td class="num"><b>${brl(x.u.preco)}</b></td><td class="num muted">${x.a ? `${brl(x.a.preco)} <span class="hint">${fdata(x.a.d).slice(0, 5)}</span>` : '—'}</td><td>${x.a ? chipVar(x.pct, x.dif) : '<span class="hint">primeira compra</span>'}</td><td class="num">${x.n}</td></tr>`).join('') || vazioLinha(10)}</tbody></table></div>${botaoMais(l.length, 'compras.limite', U.limite)}
+      <p class="note">Preço pago = custo médio das unidades pagas da nota (bonificação fica de fora). Clique num produto para ver todas as compras dele.</p>`;
+  } else if (vista === 'nf') {
+    let lista = comprasAgrupadas();
+    if (q) lista = lista.filter(g => norm(`${g.nf} ${g.fornecedor} ${g.itens.map(i => P[i.produto]?.nome).join(' ')}`).includes(q));
+    const rows = lista.slice(0, U.limite).map(g => {
+      const aberta = U.abertas[g.chave], datas = g.dIni === g.dFim ? fdata(g.dIni) : `${fdata(g.dIni)} – ${fdata(g.dFim)}`;
+      let sub = '';
+      if (aberta) {
+        const porProd = {};
+        g.itens.forEach(i => { const x = porProd[i.produto] = porProd[i.produto] || { n: 0, custo: 0, av: 0, val: new Set() }; x.n++; x.custo += i.custo || 0; if (i.status === 'avenda') x.av++; if (i.validade) x.val.add(i.validade); });
+        sub = Object.entries(porProd).sort((a, b) => b[1].n - a[1].n).map(([pid, x]) => { const ant = ultimaCompra(pid, g.dIni, g.nf), pr = x.custo / x.n, vp = ant && pr > 0 ? (pr - ant.preco) / ant.preco : null;
+          return `<tr class="sub"><td></td><td colspan="2" class="prod"><div class="pn">${esc(P[pid]?.nome || '—')}</div></td><td class="num">${x.n} un.</td><td class="num">${brl(pr)} un.</td><td>${ant && pr > 0 ? chipVar(vp, pr - ant.preco) : ''}</td><td class="num">${x.av} à venda</td><td colspan="2" class="muted">Validade: ${[...x.val].sort().map(fdata).join(', ') || '—'}</td></tr>`; }).join('');
+      }
+      return `<tr class="clic" data-action="abrirCompra" data-chave="${esc(g.chave)}"><td class="muted">${ic(aberta ? 'chevronDown' : 'chevron', 16)}</td><td>${datas}</td><td>${chip('fornecedor', g.fornecedor)}</td><td>${esc(g.nf || 'Sem NF')}</td><td class="num">${g.itens.length}</td><td class="num">${brl(g.custo)}</td><td>${chipPagCompra(g)}</td><td class="num">${g.vendidos}/${g.itens.length} vendidos</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="editarCompra" data-chave="${esc(g.chave)}">Editar</button></div></td></tr>${sub}`;
+    }).join('');
+    corpo = `<div class="toolbar">${campoBusca('comp-q', 'compras.q', U.q, 'Buscar NF, fornecedor ou produto...')}</div>
+      <div class="table-wrap livre"><table><thead><tr><th></th><th>Data da compra</th><th>Fornecedor</th><th>NF</th><th class="num">Unidades</th><th class="num">Custo total</th><th>Pagamento</th><th class="num">Andamento</th><th></th></tr></thead><tbody>${rows || vazioLinha(9)}</tbody></table></div>
+      ${botaoMais(lista.length, 'compras.limite', U.limite)}`;
+  } else if (vista === 'precos') {
+    const comVar = vars.filter(x => x.a).map(x => ({ ...x, nome: P[x.pid]?.nome || '—' }));
+    const top = (l, t) => `<div class="card side-card"><div class="side-head"><h2>${t}</h2></div>${l.length ? `<ul class="mini-list">${l.slice(0, 8).map(x => `<li class="clic" data-action="compraHistProduto" data-id="${x.pid}"><span class="ml-name">${esc(x.nome)} <span class="faint">· ${brl(x.a.preco)} → ${brl(x.u.preco)}</span></span>${chipVar(x.pct)}</li>`).join('')}</ul>` : '<p class="empty-note">Nada por aqui.</p>'}</div>`;
+    const subiu = comVar.filter(x => x.pct > 0.005).sort((a, b) => b.pct - a.pct), desceu = comVar.filter(x => x.pct < -0.005).sort((a, b) => a.pct - b.pct);
+    const pesoAum = sum(subiu, x => x.dif * x.u.n), pesoQueda = sum(desceu, x => -x.dif * x.u.n);
+    corpo = `<div class="card" style="margin-bottom:18px"><div class="kpis">
+        <div class="kpi"><div class="kpi-l">Ficaram mais caros</div><div class="kpi-v">${subiu.length}</div><div class="kpi-s">na última compra · +${brl(pesoAum)} pagos a mais</div></div>
+        <div class="kpi"><div class="kpi-l">Ficaram mais baratos</div><div class="kpi-v">${desceu.length}</div><div class="kpi-s">na última compra · ${brl(pesoQueda)} economizados</div></div>
+        <div class="kpi"><div class="kpi-l">Variação média</div><div class="kpi-v">${pct(comVar.length ? sum(comVar, x => x.pct) / comVar.length : null)}</div><div class="kpi-s">entre a última compra e a anterior</div></div>
+        <div class="kpi"><div class="kpi-l">Desde a primeira compra</div><div class="kpi-v">${pct(comVar.length ? sum(comVar, x => x.pctTotal) / comVar.length : null)}</div><div class="kpi-s">variação média por produto</div></div></div></div>
+      <div class="ini-duo">${top(subiu, 'Maiores aumentos')}${top(desceu, 'Maiores reduções')}</div>
+      <div class="sec-head" style="margin-top:22px"><h2>Todos os produtos com mais de uma compra</h2></div>
+      <div class="table-wrap livre"><table><thead><tr><th>Produto</th><th>Primeira compra</th><th class="num">Preço</th><th>Última compra</th><th class="num">Preço</th><th>Última x anterior</th><th>Desde a primeira</th></tr></thead><tbody>
+      ${comVar.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).map(x => `<tr class="clic" data-action="compraHistProduto" data-id="${x.pid}"><td>${esc(x.nome)}</td><td>${fdata(x.primeira.d)}</td><td class="num">${brl(x.primeira.preco)}</td><td>${fdata(x.u.d)} <span class="hint">${esc(x.u.forn)}</span></td><td class="num"><b>${brl(x.u.preco)}</b></td><td>${chipVar(x.pct, x.dif)}</td><td>${chipVar(x.pctTotal)}</td></tr>`).join('') || vazioLinha(7)}</tbody></table></div>`;
+  } else {
+    const per = U.fornPer || 'mes', rk = per === 'ano' ? rkAno : per === 'tudo' ? fornecedoresRanking('2000-01-01', h) : rkMes;
+    corpo = `${parabens(rkMes, `de ${MESES[+mes.slice(5) - 1].toLowerCase()}`)}${parabens(rkAno, `de ${ano}`)}
+      <div class="toolbar">${tabs('compras.fornPer', per, [['mes', 'Este mês'], ['ano', `Ano ${ano}`], ['tudo', 'Todo o período']])}</div>
+      <div class="table-wrap livre"><table><thead><tr><th class="num">#</th><th>Fornecedor</th><th class="num">Comprado</th><th class="num">% das compras</th><th class="num">Unidades</th><th class="num">Notas</th><th class="num">Produtos</th><th class="num">Bonificações</th><th class="num" title="Produtos comprados de mais de um fornecedor no período: em quantos este teve o menor preço">Melhor preço</th></tr></thead><tbody>
+      ${rk.l.map((x, k) => `<tr><td class="num muted">${k + 1}</td><td>${k === 0 ? '🏆 ' : ''}${chip('fornecedor', x.nome)}</td><td class="num"><b>${brl(x.total)}</b></td><td class="num"><div class="share"><span style="width:${Math.round(x.share * 100)}%"></span></div>${pct(x.share)}</td><td class="num">${x.un}</td><td class="num">${x.nfs.size}</td><td class="num">${x.prods.size}</td><td class="num">${x.boni || '—'}</td><td class="num">${x.comparados ? `${x.melhor} de ${x.comparados}` : '—'}</td></tr>`).join('') || vazioLinha(9)}
+      </tbody></table></div><p class="note">Use o ranking para priorizar a negociação: quem concentra mais compras e quem traz o menor preço. "Melhor preço" compara só os produtos comprados de mais de um fornecedor no período.</p>`;
+  }
+  return `<div class="page">${pageHead('Compras', 'Entradas de estoque, preços pagos e fornecedores', `<button class="btn" data-action="escolherXmlCompras">${ic('plus', 18)} Conferir notas (XMLs)</button><input type="file" id="arquivos-nfe-compra" accept=".xml,text/xml,application/xml" multiple hidden><button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
+  ${baloes}${corpo}</div>`;
+}
+function modalHistoricoCompraProduto(pid) {
+  const P = mapaProdutos(), l = (historicoCompras()[pid] || []).slice().reverse();
+  abrirModal({
+    titulo: `Compras de ${P[pid]?.nome || ''}`, largura: 760,
+    rodape: `<button class="btn" data-action="editarProduto" data-id="${pid}">Abrir produto</button><button class="btn btn-dark" data-action="fecharModal">Fechar</button>`,
+    corpo: l.length ? `<div class="table-wrap livre" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Data</th><th>Fornecedor</th><th>NF</th><th class="num">Qtd</th><th class="num">Preço pago</th><th>x compra anterior</th></tr></thead><tbody>
+      ${l.map((x, k) => { const ant = l[k + 1]; return `<tr><td>${fdata(x.d)}</td><td>${chip('fornecedor', x.forn)}</td><td class="muted">${esc(x.nf || '—')}</td><td class="num">${x.n}</td><td class="num"><b>${brl(x.preco)}</b></td><td>${ant ? chipVar((x.preco - ant.preco) / ant.preco, x.preco - ant.preco) : '<span class="hint">primeira</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty-note">Nenhuma compra paga registrada.</p>',
+  });
+}
+/* aviso no lançamento da nota: mais caro ou mais barato que a última compra */
+function avisoPrecoCompra(tr) {
+  const p = produtoPorLabel(tr.querySelector('.mc-prod')?.value || ''), custo = parseNum(tr.querySelector('.mc-custo')?.value || '');
+  let el = tr.querySelector('.mc-varp');
+  const td = tr.querySelector('.mc-custo')?.closest('td'); if (!td) return;
+  if (!el) { el = document.createElement('div'); el.className = 'mc-varp hint'; td.appendChild(el); }
+  const ult = p ? ultimaCompra(p.id) : null;
+  if (!ult || !(custo > 0)) { el.innerHTML = ''; return; }
+  const d = custo - ult.preco, pc = d / ult.preco;
+  el.innerHTML = Math.abs(d) < 0.005 ? `igual à última (${fdata(ult.d).slice(0, 5)})` : `<span style="color:${d > 0 ? 'var(--red)' : '#1b7a45'}">${d > 0 ? '▲' : '▼'} ${brl(Math.abs(d))} (${pct(Math.abs(pc))}) ${d > 0 ? 'mais caro' : 'mais barato'}</span> que a última: ${brl(ult.preco)} em ${fdata(ult.d)}, ${esc(ult.forn)}`;
 }
 
 /* =========================================================
@@ -1596,27 +1727,30 @@ function vVendas() {
   const todas = DB.estoque.filter(i => i.status === 'vendido' && i.dVenda);
   const meses = [...new Set([hojeISO().slice(0, 7), ...todas.map(i => i.dVenda.slice(0, 7))])].sort().reverse();
   const anos = [...new Set(meses.map(m => m.slice(0, 4)))];
-  let itens = todas.filter(i => filtroPeriodo(U.periodo, i.dVenda));
+  const perEf = U.tab === 'mes' ? (U.anoMes || 'ano:' + hojeISO().slice(0, 4)) : U.periodo;
+  let itens = todas.filter(i => filtroPeriodo(perEf, i.dVenda));
   if (U.canal === 'ml') itens = itens.filter(i => !i.vendaFisica);
   if (U.canal === 'fisica') itens = itens.filter(i => i.vendaFisica);
   if (U.tab === 'lista') garantirPedidosML();
   const CP = comprasVendas(itens);
-  if (U.soCompras) itens = itens.filter(i => CP.multi(CP.chave(i)));
+  const prejT = itens.filter(i => lucro(i) != null && lucro(i) < 0);
+  if (U.prej) itens = itens.filter(i => lucro(i) != null && lucro(i) < 0);
   const q = norm(U.q);
   if (q) itens = itens.filter(i => { const p = P[i.produto] || {}; return norm(`${p.nome} ${p.sku} ${p.fabricante} ${VF[i.vendaFisica]?.pessoa || ''} ${CP.info[CP.chave(i)]?.codigo || ''} ${CP.info[CP.chave(i)]?.comprador || ''}`).includes(q); });
   const fat = sum(itens, i => i.venda), luc = sum(itens, lucro);
   const comBrutas = U.canal !== 'fisica' && !!ML.pedidos?.length;
-  const BR = comBrutas ? brutasML(U.periodo, q) : {}, brT = Object.values(BR).reduce((t, x) => ({ un: t.un + x.un, v: t.v + x.v }), { un: 0, v: 0 });
-  const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis${comBrutas ? ' k5' : ''}">
+  const BR = comBrutas ? brutasML(perEf, q) : {}, brT = Object.values(BR).reduce((t, x) => ({ un: t.un + x.un, v: t.v + x.v }), { un: 0, v: 0 });
+  const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis${comBrutas ? ' k6' : ' k5'}">
     ${comBrutas ? `<div class="kpi" title="Como no painel do Mercado Livre: inclui vendas canceladas e devolvidas depois do pagamento"><div class="kpi-l">Vendas brutas ML</div><div class="kpi-v">${brl(brT.v)}</div><div class="kpi-s">${plural(brT.un, 'unidade', 'unidades')} · com canceladas e devoluções</div></div>` : ''}
     <div class="kpi"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(fat)}</div><div class="kpi-s">${plural(itens.length, 'unidade', 'unidades')}</div></div>
     <div class="kpi"><div class="kpi-l">Lucro</div><div class="kpi-v">${brl(luc)}</div><div class="kpi-s">margem ${pct(fat ? luc / fat : null)}</div></div>
     <div class="kpi"><div class="kpi-l">Taxas ML</div><div class="kpi-v">${brl(sum(itens, i => (i.venda || 0) * (i.taxa || 0)))}</div><div class="kpi-s">tarifa + parcelamento${(n => n ? ` · ${n} estimada(s) até a fatura do ML` : '')(itens.filter(i => i.mlEst).length)}</div></div>
-    <div class="kpi"><div class="kpi-l">Fretes</div><div class="kpi-v">${brl(sum(itens, i => i.frete))}</div></div></div></div>`;
+    <div class="kpi"><div class="kpi-l">Fretes</div><div class="kpi-v">${brl(sum(itens, i => i.frete))}</div><div class="kpi-s">o que você pagou de envio</div></div>
+    <div class="kpi clic ${U.prej ? 'on' : ''}" data-action="vendasPrej" role="button" tabindex="0" title="Clique para ver só as vendas com prejuízo"><div class="kpi-l">Com prejuízo</div><div class="kpi-v">${prejT.length}</div><div class="kpi-s">${brl(sum(prejT, lucro))} · ${U.prej ? 'clique para ver todas' : 'clique para filtrar'}</div></div></div></div>`;
   const toolbar = `<div class="toolbar">${campoBusca('ven-q', 'vendas.q', U.q, 'Buscar produto, cliente ou código...')}
-    ${select('vendas.periodo', U.periodo, [...meses.map(m => [m, nomeMes(m)]), ...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período')}
+    ${U.tab === 'mes' ? select('vendas.anoMes', perEf, [...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período') : select('vendas.periodo', U.periodo, [...meses.map(m => [m, nomeMes(m)]), ...anos.map(a => ['ano:' + a, 'Ano ' + a]), ['tudo', 'Todo o período']], 'Período')}
     ${select('vendas.canal', U.canal, [['todos', 'Todos os canais'], ['ml', 'Mercado Livre'], ['fisica', 'Vendas físicas']], 'Canal')}
-    ${U.tab === 'lista' ? `<label class="check"><input type="checkbox" data-bind="vendas.agrupar" ${U.agrupar ? 'checked' : ''}> Agrupar vendas iguais</label><label class="check" title="Mostra só os pedidos em que o cliente comprou mais de um produto de uma vez"><input type="checkbox" data-bind="vendas.soCompras" ${U.soCompras ? 'checked' : ''}> Só compras com vários produtos</label>` : ''}</div>`;
+    ${U.prej ? `<span class="chip filtro-chip">Só com prejuízo <button class="btn-link" data-action="vendasPrej" aria-label="Tirar filtro">×</button></span>` : ''}</div>`;
   let corpo;
   if (U.tab === 'lista') {
     // itens da mesma compra ficam juntos na tabela
@@ -1634,7 +1768,7 @@ function vVendas() {
       return { cls: `compra-multi compra-c${cor}${primeiro ? ' compra-ini' : ''}`, td: `<td title="${tit}">${primeiro ? `<span class="chip c-purple" style="gap:4px">${ic('cart', 12)} Mesma compra · ${x.produtos.size} produtos</span><div class="pm">${[x.codigo ? '#' + esc(x.codigo) : '', esc(x.comprador || '')].filter(Boolean).join(' · ')}</div>` : `<span class="hint">↳ mesma compra${x.codigo ? ' #' + esc(x.codigo) : ''}</span>`}</td>` };
     };
     corpo = `<div class="table-wrap"><table><thead><tr><th>Qtd</th><th>D. Venda</th><th class="num">SKU</th><th>Produto</th><th class="num">Custo médio</th><th class="num">V. Venda</th><th class="num">Taxa ML</th><th class="num">Frete</th><th class="num">Lucro</th><th class="num">Margem</th><th>Canal</th><th>Pedido</th><th>Compra</th><th></th></tr></thead><tbody>
-    ${grupos.slice(0, U.limite).map((g, k) => { const i = g.it, c = tdCompra(i); return `<tr class="clic ${c.cls}" data-action="editarLote" data-lote="${k}"><td><span class="qtd">${g.ids.length}</span></td><td>${fdata(i.dVenda)}</td><td class="num muted">${P[i.produto]?.sku ?? '—'}</td>${celulaProduto(i, P)}<td class="num" title="Custo médio do produto em estoque no dia da venda">${brl(custoRef(i))}</td><td class="num">${brl(i.venda)}</td><td class="num">${pct(i.taxa)}</td><td class="num">${brl(i.frete)}</td>${tdLucro(i)}<td class="num">${pct(margem(i))}</td><td>${i.vendaFisica ? chip('pessoa', VF[i.vendaFisica]?.pessoa || 'Venda física') : '<span class="chip c-yellow">Mercado Livre</span>'}</td>${c.td}<td class="muted">${fdata(i.dCompra)}</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button><button class="ghost-ic" data-action="editarLote" data-lote="${k}" aria-label="Editar">${ic('edit', 16)}</button></div></td></tr>`; }).join('') || vazioLinha(14, U.soCompras ? 'Nenhuma compra com vários produtos neste período.' : 'Nenhuma venda neste período.')}
+    ${grupos.slice(0, U.limite).map((g, k) => { const i = g.it, c = tdCompra(i); return `<tr class="clic ${c.cls}" data-action="editarLote" data-lote="${k}"><td><span class="qtd">${g.ids.length}</span></td><td>${fdata(i.dVenda)}</td><td class="num muted">${P[i.produto]?.sku ?? '—'}</td>${celulaProduto(i, P)}<td class="num" title="Custo médio do produto em estoque no dia da venda">${brl(custoRef(i))}</td><td class="num">${brl(i.venda)}</td><td class="num">${pct(i.taxa)}</td><td class="num">${brl(i.frete)}</td>${tdLucro(i)}<td class="num">${pct(margem(i))}</td><td>${i.vendaFisica ? chip('pessoa', VF[i.vendaFisica]?.pessoa || 'Venda física') : '<span class="chip c-yellow">Mercado Livre</span>'}</td>${c.td}<td class="muted">${fdata(i.dCompra)}</td><td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button><button class="ghost-ic" data-action="editarLote" data-lote="${k}" aria-label="Editar">${ic('edit', 16)}</button></div></td></tr>`; }).join('') || vazioLinha(14, U.prej ? 'Nenhuma venda com prejuízo neste período.' : 'Nenhuma venda neste período.')}
     </tbody></table></div>${botaoMais(grupos.length, 'vendas.limite', U.limite)}`;
   } else {
     const m = {};
@@ -1856,7 +1990,8 @@ function vFinanceiro() {
     ${kpiFin('Lucro bruto', brl(c.lb), `<div class="kpi-s">margem ${pct(c.bruta ? c.lb / c.bruta : null)} (depois de custo, tarifas e fretes)</div>`, c.lb < 0)}
     ${kpiFin('Despesas e cobranças', brl(c.despOp + c.imp), `<div class="kpi-s">${brl(x.mkt + x.outrasMl)} do ML · ${brl(x.despTot)} lançadas${c.imp ? ` · ${brl(c.imp)} impostos` : ''}</div>`)}
     ${kpiFin('Lucro líquido', brl(c.ll), `<div class="kpi-s">margem ${pct(c.bruta ? c.ll / c.bruta : null)}${c.perdas ? ` · já desconta ${brl(c.perdas)} de consumo e perdas` : ''}</div>`, c.ll < 0)}
-  </div><div class="hoje-grid" style="border-top:1px solid var(--line-2)">
+  </div><div class="hoje-grid k5" style="border-top:1px solid var(--line-2)">
+    ${kpiFin('CMV', brl(x.cmv), `<div class="kpi-s">custo das mercadorias vendidas · ${pct(c.bruta ? x.cmv / c.bruta : null)} do faturamento</div>`)}
     ${kpiFin('A receber', brl(aReceber), `<div class="kpi-s">${plural(pend.length, 'venda física pendente', 'vendas físicas pendentes')}</div>`)}
     ${kpiFin('Estoque a custo', brl(estoqueCusto), `<div class="kpi-s">dinheiro parado nas unidades à venda</div>`)}
     ${kpiFin('Caixa do período (estimado)', brl(entradas - saidas), `<div class="kpi-s">${brl(entradas)} entrou − ${brl(saidas)} saiu</div>`, entradas - saidas < 0)}
@@ -1962,7 +2097,7 @@ function vDRE() {
   const { keys, L, soma } = dreLinhas(U.ano, m);
   const visivel = ([, f, t]) => t === 'sec' || /(^| )(b|total|pct)( |$)/.test(t) || keys.some(k => Math.abs(f(m[k]) || 0) >= 0.5);
   const linhas = L.filter(visivel).filter((l, i, arr) => l[2] !== 'sec' || (arr[i + 1] && arr[i + 1][2] !== 'sec'));
-  const topo = `${pageHead('DRE', 'Do faturamento até o lucro que sobra de verdade', `<button class="btn" data-action="dreCsv">Baixar CSV</button><button class="btn btn-dark" data-action="enviarResumoEmpresa" ${RESUMO.enviando ? 'disabled' : ''}>Enviar resumo para o DRE da empresa</button>`)}
+  const topo = `${pageHead('DRE', 'Do faturamento até o lucro que sobra de verdade', `<button class="btn" data-action="dreExportar">Exportar</button><button class="btn btn-dark" data-action="enviarResumoEmpresa" ${RESUMO.enviando ? 'disabled' : ''}>Enviar resumo para o DRE da empresa</button>`)}
   ${avisoCobr()}
   <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${tabs('dre.modo', U.modo, [['ano', 'Ano inteiro'], ['mes', 'Um mês']])}
@@ -2419,25 +2554,41 @@ function modalReceita(id = null) {
 
 /* ---------- Lucro por produto ---------- */
 function vRentabilidade() {
+  mktFin();
   const U = UI.rent, m = finBase(), P = mapaProdutos(), st = statsProdutos(), pp = lucroPorProduto(U.periodo), q = norm(U.q);
   let rows = Object.entries(pp).filter(([id, v]) => v.un && P[id] && (!q || norm(`${P[id].nome} ${P[id].sku} ${P[id].fabricante}`).includes(q))).map(([id, v]) => ({ id, p: P[id], ...v, margem: v.fat ? v.lucro / v.fat : null, disp: st[id]?.disp || 0, cob: v.un30 ? (st[id]?.disp || 0) / (v.un30 / 30) : null }));
   const totalLucroPos = sum(rows.filter(r => r.lucro > 0), r => r.lucro);
   let acum = 0;
   [...rows].sort((a, b) => b.lucro - a.lucro).forEach(r => { if (r.lucro <= 0) { r.abc = '—'; return; } acum += r.lucro; r.abc = acum - r.lucro < totalLucroPos * 0.8 ? 'A' : acum - r.lucro < totalLucroPos * 0.95 ? 'B' : 'C'; });
-  if (U.soNeg) rows = rows.filter(r => r.lucro < 0);
-  const key = { nome: r => r.p.nome, un: r => r.un, fat: r => r.fat, custo: r => r.custo, taxas: r => r.taxas + r.fretes, lucro: r => r.lucro, margem: r => r.margem ?? -9, disp: r => r.disp, cob: r => r.cob ?? 9e9 }[U.ordem] || (r => r.lucro);
+  const perMkt = U.periodo === 'tudo' ? null : String(U.periodo || '').startsWith('ano:') ? U.periodo.slice(4) : U.periodo;
+  const MK = ML.mkt ? mktPorProduto(perMkt) : {};
+  rows.forEach(r => { r.mkt = MK[r.id]?.custo || 0; r.contrib = r.lucro - r.mkt; r.mc = r.fat ? r.contrib / r.fat : null; });
+  const G = { A: r => r.abc === 'A', B: r => r.abc === 'B', C: r => r.abc === 'C', prej: r => r.contrib < 0, acaba: r => r.cob != null && r.cob < 15 && r.disp > 0 };
+  const todosR = rows.slice();
+  if (U.soNeg && !U.grupo) U.grupo = 'prej';
+  if (U.grupo && G[U.grupo]) rows = rows.filter(G[U.grupo]);
+  const key = { nome: r => r.p.nome, un: r => r.un, fat: r => r.fat, custo: r => r.custo, taxas: r => r.taxas + r.fretes, lucro: r => r.lucro, margem: r => r.margem ?? -9, disp: r => r.disp, cob: r => r.cob ?? 9e9, mkt: r => r.mkt, contrib: r => r.contrib, mc: r => r.mc ?? -9 }[U.ordem] || (r => r.lucro);
   rows.sort((a, b) => { const x = key(a), y = key(b); const c = typeof x === 'string' ? x.localeCompare(y, 'pt-BR') : x - y; return U.dir === 'asc' ? c : -c; });
-  const T = rows.reduce((t, r) => ({ un: t.un + r.un, fat: t.fat + r.fat, custo: t.custo + r.custo, tf: t.tf + r.taxas + r.fretes, lucro: t.lucro + r.lucro }), { un: 0, fat: 0, custo: 0, tf: 0, lucro: 0 });
+  const T = rows.reduce((t, r) => ({ un: t.un + r.un, fat: t.fat + r.fat, custo: t.custo + r.custo, tf: t.tf + r.taxas + r.fretes, lucro: t.lucro + r.lucro, mkt: t.mkt + r.mkt, contrib: t.contrib + r.contrib }), { un: 0, fat: 0, custo: 0, tf: 0, lucro: 0, mkt: 0, contrib: 0 });
+  const totLuc = sum(todosR.filter(r => r.lucro > 0), r => r.lucro);
+  const balR = (k, rot, sub) => { const l = todosR.filter(G[k]); return `<div class="kpi clic ${U.grupo === k ? 'on' : ''}" data-action="rentGrupo" data-k="${k}" role="button" tabindex="0"><div class="kpi-l">${rot}</div><div class="kpi-v">${l.length}</div><div class="kpi-s">${sub(l)}</div></div>`; };
+  const baloes = `<div class="card" style="margin-bottom:18px"><div class="kpis k5">
+    ${balR('A', 'Curva A', l => `${pct(totLuc ? sum(l, r => r.lucro) / totLuc : null)} do lucro · ${brl(sum(l, r => r.lucro))}`)}
+    ${balR('B', 'Curva B', l => `${pct(totLuc ? sum(l, r => r.lucro) / totLuc : null)} do lucro · ${brl(sum(l, r => r.lucro))}`)}
+    ${balR('C', 'Curva C', l => `${pct(totLuc ? sum(l, r => r.lucro) / totLuc : null)} do lucro · ${brl(sum(l, r => r.lucro))}`)}
+    ${balR('prej', 'Dão prejuízo', l => `${brl(sum(l, r => r.contrib))} depois do marketing`)}
+    ${balR('acaba', 'Estoque acabando', () => 'dura menos de 15 dias no ritmo atual')}</div></div>`;
   const th = (col, rot, num) => `<th class="${num ? 'num' : ''}" aria-sort="${U.ordem === col ? (U.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button class="th-btn ${U.ordem === col ? 'on' : ''}" data-action="rentOrdenar" data-col="${col}">${rot}<span class="seta">${U.ordem === col ? (U.dir === 'desc' ? '↓' : '↑') : ''}</span></button></th>`;
   const chipABC = a => a === 'A' ? '<span class="chip c-green">A</span>' : a === 'B' ? '<span class="chip c-yellow">B</span>' : a === 'C' ? '<span class="chip">C</span>' : '<span class="muted">—</span>';
   return `<div class="page">${pageHead('Lucro por produto', 'Quanto cada produto realmente deixa (depois de custo, tarifa e frete) e quanto tempo o estoque dura')}
+  ${baloes}
   <div class="toolbar">${select('rent.periodo', U.periodo, opcoesPeriodo(m), 'Período')}${campoBusca('rent-q', 'rent.q', U.q, 'Buscar produto, SKU, fabricante...')}
-    <label class="check"><input type="checkbox" data-bind="rent.soNeg" ${U.soNeg ? 'checked' : ''}> Só os que dão prejuízo</label></div>
-  <div class="table-wrap livre"><table><thead><tr>${th('nome', 'Produto')}${th('un', 'Unid.', true)}${th('fat', 'Faturamento', true)}${th('custo', 'Custo', true)}${th('taxas', 'Tarifas + frete', true)}${th('lucro', 'Lucro', true)}${th('margem', 'Margem', true)}<th>Curva</th>${th('disp', 'Estoque', true)}${th('cob', 'Dura (dias)', true)}</tr></thead><tbody>
-  ${rows.slice(0, 300).map(r => `<tr><td class="prod"><div class="pn">${esc(r.p.nome)}</div><div class="hint">${esc(r.p.fabricante || '')}</div></td><td class="num">${r.un}</td><td class="num">${brl(r.fat)}</td><td class="num">${brl(r.custo)}</td><td class="num">${brl(r.taxas + r.fretes)}</td><td class="num ${r.lucro < 0 ? 'neg' : ''}"><b style="font-weight:500">${brl(r.lucro)}</b></td><td class="num ${r.lucro < 0 ? 'neg' : ''}">${pct(r.margem)}</td><td>${chipABC(r.abc)}</td><td class="num">${r.disp}</td><td class="num ${r.cob != null && r.cob < 15 && r.disp ? 'neg' : ''}">${r.cob != null ? Math.round(r.cob) : (r.disp ? '∞' : '—')}</td></tr>`).join('') || vazioLinha(10, 'Nenhuma venda neste período.')}
-  ${rows.length ? `<tr class="total"><td>Total (${rows.length} produtos)</td><td class="num">${T.un}</td><td class="num">${brl(T.fat)}</td><td class="num">${brl(T.custo)}</td><td class="num">${brl(T.tf)}</td><td class="num ${T.lucro < 0 ? 'neg' : ''}">${brl(T.lucro)}</td><td class="num">${pct(T.fat ? T.lucro / T.fat : null)}</td><td></td><td></td><td></td></tr>` : ''}
+    ${U.grupo ? `<span class="chip filtro-chip">${{ A: 'Curva A', B: 'Curva B', C: 'Curva C', prej: 'Só os que dão prejuízo', acaba: 'Estoque acabando' }[U.grupo]} <button class="btn-link" data-action="rentGrupo" data-k="${U.grupo}" aria-label="Tirar filtro">×</button></span>` : ''}</div>
+  <div class="table-wrap livre"><table><thead><tr>${th('nome', 'Produto')}${th('un', 'Unid.', true)}${th('fat', 'Faturamento', true)}${th('custo', 'Custo', true)}${th('taxas', 'Tarifas + frete', true)}${th('lucro', 'Lucro', true)}${th('margem', 'Margem', true)}${th('mkt', 'Marketing', true)}${th('contrib', 'Contribuição', true)}${th('mc', 'Margem de contrib.', true)}<th>Curva</th>${th('disp', 'Estoque', true)}${th('cob', 'Dura (dias)', true)}</tr></thead><tbody>
+  ${rows.slice(0, 300).map(r => `<tr><td class="prod"><div class="pn">${esc(r.p.nome)}</div><div class="hint">${esc(r.p.fabricante || '')}</div></td><td class="num">${r.un}</td><td class="num">${brl(r.fat)}</td><td class="num">${brl(r.custo)}</td><td class="num">${brl(r.taxas + r.fretes)}</td><td class="num ${r.lucro < 0 ? 'neg' : ''}"><b style="font-weight:500">${brl(r.lucro)}</b></td><td class="num ${r.lucro < 0 ? 'neg' : ''}">${pct(r.margem)}</td><td class="num">${r.mkt ? brl(r.mkt) : '—'}</td><td class="num ${r.contrib < 0 ? 'neg' : ''}">${brl(r.contrib)}</td><td class="num ${r.contrib < 0 ? 'neg' : ''}"><b style="font-weight:500">${pct(r.mc)}</b></td><td>${chipABC(r.abc)}</td><td class="num">${r.disp}</td><td class="num ${r.cob != null && r.cob < 15 && r.disp ? 'neg' : ''}">${r.cob != null ? Math.round(r.cob) : (r.disp ? '∞' : '—')}</td></tr>`).join('') || vazioLinha(13, 'Nenhuma venda neste período.')}
+  ${rows.length ? `<tr class="total"><td>Total (${rows.length} produtos)</td><td class="num">${T.un}</td><td class="num">${brl(T.fat)}</td><td class="num">${brl(T.custo)}</td><td class="num">${brl(T.tf)}</td><td class="num ${T.lucro < 0 ? 'neg' : ''}">${brl(T.lucro)}</td><td class="num">${pct(T.fat ? T.lucro / T.fat : null)}</td><td class="num">${brl(T.mkt)}</td><td class="num ${T.contrib < 0 ? 'neg' : ''}">${brl(T.contrib)}</td><td class="num">${pct(T.fat ? T.contrib / T.fat : null)}</td><td></td><td></td><td></td></tr>` : ''}
   </tbody></table></div>
-  <p class="note">Curva A = os produtos que juntos dão 80% do lucro, B = até 95%, C = o resto. "Dura (dias)" é o estoque à venda dividido pelas vendas dos últimos 30 dias (vermelho = menos de 15 dias, hora de repor). Consumo próprio e ajustes de estoque não entram. Este lucro não desconta a publicidade nem as outras cobranças do ML, que são do mês inteiro (veja o DRE).</p></div>`;
+  <p class="note">Curva A = os produtos que juntos dão 80% do lucro, B = até 95%, C = o resto. "Dura (dias)" é o estoque à venda dividido pelas vendas dos últimos 30 dias (vermelho = menos de 15 dias, hora de repor). Consumo próprio e ajustes de estoque não entram. Marketing = Product Ads investido nos anúncios do produto no período (o ML guarda os últimos 90 dias); contribuição = lucro − marketing. Minha página e campanhas de seguidores são do mês inteiro e ficam no DRE.</p></div>`;
 }
 
 /* =========================================================
@@ -3518,7 +3669,7 @@ async function mktAuto() {
   try {
     await mktCarregar();
     const dias = (ML.mkt?.ads || []).map(a => a.dia).sort(), ultDia = dias[dias.length - 1];
-    await mlChamar('ads_sync', { desde: ultDia ? addDias(ultDia, -3) : '2025-11-01', ate: hojeISO() });
+    await mlChamar('ads_sync', { desde: ultDia && ultDia > addDias(hojeISO(), -88) ? addDias(ultDia, -3) : addDias(hojeISO(), -88), ate: hojeISO() });
     let { periodos } = await mlChamar('cobranca_periodos');
     if (ML.mkt?.cobrancas?.length) periodos = periodos.slice(0, 2);
     for (const per of periodos) {
@@ -3541,60 +3692,94 @@ async function mktCarregar() {
   ML.mktOk = true; ML.mktCarregando = false;
   if (['marketing', 'dre', 'financeiro', 'fluxo', 'rentabilidade'].includes(UI.view)) render();
 }
+/* ---------- Marketing: meta de investimento (% do faturamento), separado por tipo e por produto ----------
+   Product Ads: custo diário da API de publicidade (atualiza sozinho, últimos 90 dias); Campanhas: Publicidade de Seguidores e afiliados (fatura);
+   Minha página: valor fixo do mês (fatura, ou o valor configurado enquanto a fatura não chega) */
+const MKT_TIPO = c => c.subtipo === 'PADS' || c.subtipo === 'BADS' || /product ads/i.test(c.descricao || '') ? 'ads' : /minha p[aá]gina/i.test(c.descricao || '') || /ESM$/.test(c.subtipo || '') ? 'pagina' : ehMarketing(c) || /afiliad/i.test(c.descricao || '') ? 'campanha' : null;
+function mktMes(mes) {
+  const ads = (ML.mkt?.ads || []).filter(a => a.dia.startsWith(mes)), cob = (ML.mkt?.cobrancas || []).filter(c => c.mes === mes);
+  const porTipo = { ads: 0, pagina: 0, campanha: 0 };
+  cob.forEach(c => { const t = MKT_TIPO(c); if (t) porTipo[t] += +c.valor; });
+  const adsApi = sum(ads, a => +a.custo);
+  const camp = (ML.mkt?.adsCamp || []).filter(c => c.mes === mes);
+  return {
+    ads: Math.max(adsApi, porTipo.ads), adsApi, adsFatura: porTipo.ads, vendasAds: sum(ads, a => +a.vendas), unAds: sum(ads, a => +a.unidades), cliques: sum(ads, a => +a.cliques), impressoes: sum(ads, a => +a.impressoes),
+    pagina: porTipo.pagina || (mes <= hojeISO().slice(0, 7) ? +(DB.config.mktMinhaPagina ?? 99.9) : 0), paginaFatura: porTipo.pagina, campanha: porTipo.campanha, camp, diasAds: ads,
+  };
+}
+/* investimento em Product Ads por produto no mês (pelos anúncios ligados) */
+function mktPorProduto(mes) {
+  const m = {}, itens = (ML.mkt?.adsItem || []).filter(x => !mes || x.mes === mes || (mes.length === 4 && x.mes.startsWith(mes)));
+  const an = Object.fromEntries((ML.anuncios || []).map(a => [a.item_id, a]));
+  for (const x of itens) {
+    const a = an[x.item_id] || { item_id: x.item_id, titulo: x.titulo, sku: null };
+    const p = anuncioProduto(a), k = p ? p.id : 'sem:' + x.item_id;
+    const y = m[k] = m[k] || { pid: p?.id || null, nome: p?.nome || x.titulo || x.item_id, custo: 0, vendas: 0, unidades: 0, cliques: 0, impressoes: 0 };
+    y.custo += +x.custo; y.vendas += +x.vendas; y.unidades += +x.unidades; y.cliques += +x.cliques; y.impressoes += +x.impressoes;
+  }
+  return m;
+}
 function vMarketing() {
   if (!ML.mktOk) {
     if (!ML.mktCarregando && sessao()) { ML.mktCarregando = true; mktCarregar(); }
     if (!ML.pedidos && !ML.hojeCarregando && sessao()) { ML.hojeCarregando = true; mlChamar('status').then(async st => { ML.status = st; if (st.connected) ML.pedidos = await mlListarTudo(); }).catch(() => {}).finally(() => { ML.hojeCarregando = false; if (UI.view === 'marketing') render(); }); }
-    return `<div class="page">${pageHead('Marketing e custos do ML', 'Carregando...')}</div>`;
+    return `<div class="page">${pageHead('Marketing', 'Carregando...')}</div>`;
   }
-  const ads = (ML.mkt.ads || []).map(a => ({ ...a, custo: +a.custo, cliques: +a.cliques, impressoes: +a.impressoes, vendas: +a.vendas, unidades: +a.unidades }));
-  const cob = (ML.mkt.cobrancas || []).map(c => ({ ...c, valor: +c.valor, qtd: +c.qtd }));
-  const meses = [...new Set([...ads.map(a => a.dia.slice(0, 7)), ...cob.map(c => c.mes)])].sort().reverse();
-  const mes = UI.mkt.mes && meses.includes(UI.mkt.mes) ? UI.mkt.mes : (meses[0] || hojeISO().slice(0, 7));
-  const A = ads.filter(a => a.dia.startsWith(mes)), C = cob.filter(c => c.mes === mes);
-  const tot = f => A.reduce((t, a) => t + f(a), 0);
-  const custo = tot(a => a.custo), vend = tot(a => a.vendas), cliq = tot(a => a.cliques), impr = tot(a => a.impressoes);
-  const fatML = (ML.pedidos || []).filter(o => pedidoValido(o) && dataBR(o.date_created).startsWith(mes)).reduce((t, o) => t + (o.items?.[0] ? o.items[0].unit_price * qtdLiquida(o, o.items[0]) : 0), 0);
-  const lucroSite = sum(DB.estoque.filter(u => u.status === 'vendido' && !u.vendaFisica && u.dVenda && u.dVenda.startsWith(mes)), lucro);
-  const faturado = C.reduce((t, c) => t + c.valor, 0), extras = C.filter(c => !jaNoLucro(c)).reduce((t, c) => t + c.valor, 0);
-  const mkt = C.filter(ehMarketing).reduce((t, c) => t + c.valor, 0);
-  const kpi = (l, v, extra = '') => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${extra}</div>`;
-  const dias = A.length ? A : [];
-  const maxC = Math.max(0.01, ...dias.map(d => d.custo)), maxV = Math.max(0.01, ...dias.map(d => d.vendas));
-  const barras = (campo, mx, cor) => `<div class="hoje-bars" style="grid-template-columns:repeat(${Math.max(dias.length, 1)},1fr);height:90px">${dias.map(d => `<div class="hoje-col" title="${fdata(d.dia)}: ${brl(d[campo])}"><div class="b" style="height:${(d[campo] / mx * 100).toFixed(1)}%;background:${cor}"></div></div>`).join('')}</div><div class="hoje-eixo" style="grid-template-columns:repeat(${Math.max(dias.length, 1)},1fr)">${dias.map(d => `<span>${+d.dia.slice(8, 10) % 5 === 0 || +d.dia.slice(8, 10) === 1 ? +d.dia.slice(8, 10) : ''}</span>`).join('')}</div>`;
-  // tendência por mês
-  const linhas = meses.map(m => {
-    const a = ads.filter(x => x.dia.startsWith(m)), c = cob.filter(x => x.mes === m);
-    const ca = a.reduce((t, x) => t + x.custo, 0), va = a.reduce((t, x) => t + x.vendas, 0);
-    const ex = c.filter(x => !jaNoLucro(x)).reduce((t, x) => t + x.valor, 0);
-    const fat = (ML.pedidos || []).filter(o => pedidoValido(o) && dataBR(o.date_created).startsWith(m)).reduce((t, o) => t + (o.items?.[0] ? o.items[0].unit_price * qtdLiquida(o, o.items[0]) : 0), 0);
-    return { m, ca, va, ex, fat };
-  });
-  const faltaAds = !ads.length, faltaCob = !cob.length;
-  return `<div class="page">${pageHead('Marketing e custos do ML', 'Anúncios patrocinados e tudo que o Mercado Livre cobra além da tarifa de venda', `<button class="btn" data-action="mktAds" ${ML.ocupado ? 'disabled' : ''}>Atualizar publicidade</button><button class="btn" data-action="mktCobr" ${ML.ocupado ? 'disabled' : ''}>${ML.ocupado && ML.progresso ? esc(ML.progresso) : 'Atualizar cobranças'}</button>${select('mkt.mes', mes, meses.map(m => [m, nomeMes(m)]), 'Mês')}`)}
+  const h = hojeISO(), mesAtual = h.slice(0, 7);
+  const meses = [...new Set([mesAtual, ...(ML.mkt.ads || []).map(a => a.dia.slice(0, 7)), ...(ML.mkt.cobrancas || []).map(c => c.mes)])].sort().reverse();
+  const mes = UI.mkt.mes && meses.includes(UI.mkt.mes) ? UI.mkt.mes : mesAtual;
+  const meta = DB.config.mktMetaPct ?? 0.01;
+  mktFin(); const fb = finBase(), fat = contasMes(fb[mes] || mesVazio()).bruta;
+  const X = mktMes(mes), total = X.ads + X.campanha + X.pagina;
+  // projeção do mês em andamento: faturamento no ritmo atual até o fim do mês
+  const diasMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate(), diaHoje = mes === mesAtual ? +h.slice(8, 10) : diasMes;
+  const fatProj = mes === mesAtual && diaHoje ? fat / diaHoje * diasMes : fat;
+  const orc = meta * fatProj, resta = orc - total, uso = orc ? total / orc : null;
+  const corUso = uso == null ? 'var(--accent)' : uso > 1 ? 'var(--red)' : uso > 0.85 ? '#d97706' : '#1b7a45';
+  const acos = X.vendasAds ? X.ads / X.vendasAds : null;
+  const metaBtn = v => `<button class="btn btn-sm ${Math.abs(meta - v) < 1e-9 ? 'btn-dark' : 'btn-soft'}" data-action="mktMeta" data-v="${v}">${String(v * 100).replace('.', ',')}%</button>`;
+  const cardMeta = `<div class="card meta-mkt"><div class="mm-top"><div><div class="kpi-l" style="color:var(--accent-ink)">Meta de investimento em marketing</div>
+      <div class="mm-v">${brl(total)} <span class="hint">de ${brl(orc)}</span></div>
+      <div class="hint">${pct(meta)} do faturamento${mes === mesAtual ? ` previsto para ${MESES[+mes.slice(5) - 1].toLowerCase()} (${brl(fatProj)} no ritmo atual; ${brl(fat)} até hoje)` : ` de ${nomeMes(mes)} (${brl(fat)})`} · hoje em ${pct(fat ? total / fat : null)} do faturamento</div></div>
+      <div class="mm-metas"><span class="hint">Meta</span>${[0.005, 0.01, 0.02, 0.03].map(metaBtn).join('')}<input type="number" class="mg-in" data-mkt-meta="1" min="0" max="50" step="0.1" value="${+(meta * 100).toFixed(2)}" aria-label="Meta em %">%</div></div>
+    <div class="mm-barra"><span style="width:${Math.min(100, (uso || 0) * 100).toFixed(1)}%;background:${corUso}"></span></div>
+    <div class="mm-pe"><b style="color:${corUso}">${uso == null ? '—' : uso > 1 ? `Passou da meta em ${brl(-resta)}` : `Ainda pode investir ${brl(resta)}`}</b><span class="hint">${pct(uso)} da meta usada${mes === mesAtual ? ` · faltam ${diasMes - diaHoje} dias` : ''}</span></div></div>`;
+  const kpi = (l, v, s) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`;
+  const baloes = `<div class="card" style="margin:18px 0 22px"><div class="kpis k3">
+      ${kpi('Product Ads', brl(X.ads), `${pct(fat ? X.ads / fat : null)} do faturamento · ACOS ${pct(acos)} · ROAS ${X.ads ? (X.vendasAds / X.ads).toFixed(1).replace('.', ',') + '×' : '—'}`)}
+      ${kpi('Campanhas', brl(X.campanha), X.campanha ? 'Publicidade de Seguidores e afiliados (fatura do ML)' : 'nenhuma cobrança de campanha na fatura')}
+      ${kpi('Minha página', brl(X.pagina), X.paginaFatura ? 'valor da fatura do ML' : `valor fixo do mês (${brl(+(DB.config.mktMinhaPagina ?? 99.9))})`)}
+    </div></div>
+    <div class="card" style="margin-bottom:22px"><div class="kpis">
+      ${kpi('Vendas pelos anúncios', brl(X.vendasAds), `${plural(X.unAds, 'unidade atribuída', 'unidades atribuídas')}`)}
+      ${kpi('ACOS', pct(acos), 'quanto do que vende pelos anúncios vira gasto')}
+      ${kpi('Retorno (ROAS)', X.ads ? (X.vendasAds / X.ads).toFixed(1).replace('.', ',') + '×' : '—', 'R$ vendidos por R$ investido')}
+      ${kpi('Cliques', X.cliques.toLocaleString('pt-BR'), `${X.impressoes.toLocaleString('pt-BR')} impressões · CPC ${brl(X.cliques ? X.ads / X.cliques : null)}`)}
+    </div></div>`;
+  const dias = X.diasAds, maxC = Math.max(0.01, ...dias.map(d => +d.custo));
+  const barras = dias.length ? `<div class="hoje-bars" style="grid-template-columns:repeat(${dias.length},1fr);height:90px">${dias.map(d => `<div class="hoje-col" title="${fdata(d.dia)}: ${brl(+d.custo)} investidos · ${brl(+d.vendas)} vendidos"><div class="b" style="height:${(+d.custo / maxC * 100).toFixed(1)}%;background:var(--accent-2)"></div></div>`).join('')}</div><div class="hoje-eixo" style="grid-template-columns:repeat(${dias.length},1fr)">${dias.map(d => `<span>${+d.dia.slice(8, 10) % 5 === 0 || +d.dia.slice(8, 10) === 1 ? +d.dia.slice(8, 10) : ''}</span>`).join('')}</div>` : '<p class="hint">Sem dados de Product Ads neste mês (o ML guarda só os últimos 90 dias).</p>';
+  const pp = Object.values(mktPorProduto(mes)).sort((a, b) => b.custo - a.custo);
+  const vendProd = {}; DB.estoque.forEach(u => { if (u.status === 'vendido' && u.dVenda?.startsWith(mes) && !u.vendaFisica) { const y = vendProd[u.produto] = vendProd[u.produto] || { fat: 0, luc: 0 }; y.fat += u.venda || 0; y.luc += lucro(u) || 0; } });
+  const tabProd = `<div class="table-wrap livre"><table><thead><tr><th>Produto</th><th class="num">Investido</th><th class="num">Vendas pelos anúncios</th><th class="num">ACOS</th><th class="num">Faturamento do produto</th><th class="num" title="Investimento ÷ faturamento total do produto no mês">% do faturamento</th><th class="num">Margem antes</th><th class="num">Margem com marketing</th></tr></thead><tbody>
+    ${pp.map(x => { const v = vendProd[x.pid] || { fat: 0, luc: 0 }; return `<tr ${x.pid ? `class="clic" data-action="editarProduto" data-id="${x.pid}"` : ''}><td>${esc(x.nome)}${x.pid ? '' : ' <span class="chip c-orange">sem vínculo</span>'}</td><td class="num"><b>${brl(x.custo)}</b></td><td class="num">${brl(x.vendas)}</td><td class="num">${pct(x.vendas ? x.custo / x.vendas : null)}</td><td class="num">${brl(v.fat)}</td><td class="num">${pct(v.fat ? x.custo / v.fat : null)}</td><td class="num">${pct(v.fat ? v.luc / v.fat : null)}</td><td class="num ${v.fat && v.luc - x.custo < 0 ? 'neg' : ''}">${pct(v.fat ? (v.luc - x.custo) / v.fat : null)}</td></tr>`; }).join('') || vazioLinha(8, 'Sem investimento por produto neste mês.')}</tbody></table></div>`;
+  const tabCamp = X.camp.filter(c => +c.custo > 0 || c.status === 'active').sort((a, b) => b.custo - a.custo);
+  const linhasMes = meses.map(m => { const y = mktMes(m), f = contasMes(fb[m] || mesVazio()).bruta, t = y.ads + y.campanha + y.pagina; return { m, y, f, t }; });
+  return `<div class="page">${pageHead('Marketing', 'Quanto investimos em marketing, onde e com que retorno', `<button class="btn" data-action="mktAds" ${ML.ocupado ? 'disabled' : ''}>Atualizar publicidade</button>${select('mkt.mes', mes, meses.map(m => [m, nomeMes(m)]), 'Mês')}`)}
   ${ML.mktErro ? `<div class="info" style="margin-bottom:14px">Não consegui ler os dados: ${esc(ML.mktErro)}</div>` : ''}
-  ${faltaAds || faltaCob ? `<div class="info" style="margin-bottom:14px">${faltaAds ? 'Clique em <b>Atualizar publicidade</b> para trazer o histórico dos anúncios patrocinados. ' : ''}${faltaCob ? 'Clique em <b>Atualizar cobranças</b> para trazer a fatura do ML (pode levar alguns minutos na primeira vez).' : ''}</div>` : ''}
-  <div class="card block" style="margin-bottom:22px"><div class="hoje-grid">
-    ${kpi('Investimento em anúncios', brl(custo), `<div class="hint">${pct(fatML ? custo / fatML : null)} do faturamento do mês</div>`)}
-    ${kpi('Vendas pelos anúncios', brl(vend), `<div class="hint">${A.reduce((t, a) => t + a.unidades, 0)} unidades atribuídas</div>`)}
-    ${kpi('ACOS', pct(vend ? custo / vend : null), `<div class="hint">quanto do que vende pelos anúncios vira gasto</div>`)}
-    ${kpi('Retorno (ROAS)', custo ? (vend / custo).toFixed(1) + '×' : '—', `<div class="hint">R$ vendidos por R$ investido</div>`)}
-  </div><div class="hoje-grid" style="border-top:1px solid var(--line-2)">
-    ${kpi('Impressões', impr.toLocaleString('pt-BR'), `<div class="hint">${cliq.toLocaleString('pt-BR')} cliques · CTR ${pct(impr ? cliq / impr : null)}</div>`)}
-    ${kpi('Custo por clique', brl(cliq ? custo / cliq : null))}
-    ${kpi('Cobrado na fatura em marketing', brl(mkt), `<div class="hint">anúncios + Minha página + campanhas</div>`)}
-    ${kpi('Lucro do site depois dos extras', brl(lucroSite - extras), `<div class="hint">${brl(lucroSite)} do site − ${brl(extras)} cobrados a mais pelo ML</div>`)}
-  </div></div>
-  <section class="block"><div class="sec-head"><h2>Investimento por dia</h2><span class="hint">${nomeMes(mes)}</span></div>${dias.length ? barras('custo', maxC, 'var(--accent-2)') : '<p class="hint">Sem dados de anúncios neste mês.</p>'}
-    <div class="sec-head" style="margin-top:18px"><h2>Vendas atribuídas aos anúncios por dia</h2></div>${dias.length ? barras('vendas', maxV, '#14958a') : ''}</section>
-  <section class="block"><div class="sec-head"><h2>Tudo que o ML cobrou em ${nomeMes(mes)}</h2><span class="hint">${brl(faturado)} no total · faturamento do mês ${brl(fatML)}</span></div>
-    <div class="table-wrap livre"><table><thead><tr><th>Cobrança</th><th>Código</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num">% do faturamento</th><th>Como o ML cobra</th></tr></thead><tbody>
-    ${C.sort((a, b) => b.valor - a.valor).map(c => `<tr><td>${esc(c.descricao || '—')}${ehMarketing(c) ? ' <span class="chip c-purple">marketing</span>' : ''}</td><td class="muted">${esc(c.subtipo || '')}</td><td class="num">${c.qtd}</td><td class="num">${brl(c.valor)}</td><td class="num">${pct(fatML ? c.valor / fatML : null)}</td><td>${jaNoLucro(c) ? '<span class="chip c-green">debitado na venda</span>' : '<span class="chip c-orange">você paga por fora</span>'}</td></tr>`).join('') || vazioLinha(6, 'Sem cobranças neste mês. Clique em Atualizar cobranças.')}
-    </tbody></table></div><p class="hint" style="margin-top:8px">O ML debita da própria venda a tarifa, o frete, o parcelamento, o custo do Mercado Pago e os cancelamentos: isso já está no lucro de cada venda e <b>não</b> entra no DRE. O que você paga por fora (publicidade, Minha página, devolução e impostos cobrados à parte, os "Pagamentos feitos" da fatura) é o que entra.</p></section>
+  ${cardMeta}${baloes}
+  <section class="block"><div class="sec-head"><h2>Investimento por produto (Product Ads)</h2><span class="hint">entra na margem de contribuição de cada produto</span></div>${tabProd}</section>
+  <section class="block"><div class="sec-head"><h2>Campanhas de Product Ads</h2><span class="hint">${nomeMes(mes)}</span></div>
+    <div class="table-wrap livre"><table><thead><tr><th>Campanha</th><th>Situação</th><th class="num">Investido</th><th class="num">Vendas</th><th class="num">ACOS</th><th class="num">Cliques</th><th class="num">Impressões</th></tr></thead><tbody>
+    ${tabCamp.map(c => `<tr><td>${esc(c.nome || c.campanha)}</td><td>${c.status === 'active' ? '<span class="chip c-green">Ativa</span>' : '<span class="chip">Pausada</span>'}</td><td class="num">${brl(+c.custo)}</td><td class="num">${brl(+c.vendas)}</td><td class="num">${pct(+c.vendas ? c.custo / c.vendas : null)}</td><td class="num">${(+c.cliques).toLocaleString('pt-BR')}</td><td class="num">${(+c.impressoes).toLocaleString('pt-BR')}</td></tr>`).join('') || vazioLinha(7, 'Sem campanhas neste mês.')}</tbody></table></div></section>
+  <section class="block"><div class="sec-head"><h2>Product Ads por dia</h2><span class="hint">${nomeMes(mes)}</span></div>${barras}</section>
   <section class="block"><div class="sec-head"><h2>Mês a mês</h2></div>
-    <div class="table-wrap livre"><table><thead><tr><th>Mês</th><th class="num">Anúncios (custo)</th><th class="num">Vendas pelos anúncios</th><th class="num">ACOS</th><th class="num">Pago por fora ao ML</th><th class="num">% do faturamento</th></tr></thead><tbody>
-    ${linhas.map(l => `<tr class="clic" data-action="set" data-path="mkt.mes" data-value="${l.m}"><td>${nomeMes(l.m)}</td><td class="num">${brl(l.ca)}</td><td class="num">${brl(l.va)}</td><td class="num">${pct(l.va ? l.ca / l.va : null)}</td><td class="num">${brl(l.ex)}</td><td class="num">${pct(l.fat ? l.ex / l.fat : null)}</td></tr>`).join('') || vazioLinha(6, 'Sem dados ainda.')}
-    </tbody></table></div></section></div>`;
+    <div class="table-wrap livre"><table><thead><tr><th>Mês</th><th class="num">Product Ads</th><th class="num">Campanhas</th><th class="num">Minha página</th><th class="num">Total</th><th class="num">Faturamento</th><th class="num">% do faturamento</th><th>Meta (${pct(meta)})</th></tr></thead><tbody>
+    ${linhasMes.map(l => `<tr class="clic" data-action="set" data-path="mkt.mes" data-value="${l.m}"><td>${nomeMes(l.m)}</td><td class="num">${brl(l.y.ads)}</td><td class="num">${brl(l.y.campanha)}</td><td class="num">${brl(l.y.pagina)}</td><td class="num"><b>${brl(l.t)}</b></td><td class="num">${brl(l.f)}</td><td class="num">${pct(l.f ? l.t / l.f : null)}</td><td>${!l.f ? '—' : l.t / l.f > meta ? '<span class="chip c-red">acima</span>' : '<span class="chip c-green">dentro</span>'}</td></tr>`).join('')}
+    </tbody></table></div><p class="hint" style="margin-top:8px">Product Ads vem da API de publicidade do ML (o ML só guarda os últimos 90 dias; antes disso vale o valor da fatura). Campanhas e Minha página vêm da fatura do ML.</p></section>
+  ${(() => { const C = (ML.mkt.cobrancas || []).filter(c => c.mes === mes).map(c => ({ ...c, valor: +c.valor, qtd: +c.qtd })).sort((x, y) => y.valor - x.valor); return `<details class="block"><summary class="sec-head" style="cursor:pointer"><h2>Tudo que o ML cobrou em ${nomeMes(mes)}</h2><span class="hint">${brl(sum(C, c => c.valor))} na fatura · clique para ver</span></summary>
+    <div class="table-wrap livre"><table><thead><tr><th>Cobrança</th><th>Código</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num">% do faturamento</th><th>Como o ML cobra</th></tr></thead><tbody>
+    ${C.map(c => `<tr><td>${esc(c.descricao || '—')}${MKT_TIPO(c) ? ' <span class="chip c-purple">marketing</span>' : ''}</td><td class="muted">${esc(c.subtipo || '')}</td><td class="num">${c.qtd}</td><td class="num">${brl(c.valor)}</td><td class="num">${pct(fat ? c.valor / fat : null)}</td><td>${jaNoLucro(c) ? '<span class="chip c-green">debitado na venda</span>' : '<span class="chip c-orange">você paga por fora</span>'}</td></tr>`).join('') || vazioLinha(6, 'Sem cobranças neste mês ainda.')}
+    </tbody></table></div></details>`; })()}</div>`;
 }
 
 /* Sincronização automática ao abrir o site: traz os pedidos recentes e os fretes, lança sozinho só o que é seguro
@@ -4024,6 +4209,7 @@ function atualizarMargemCompra(tr) {
   const marca = (cls, txt) => { const td = tr.querySelector(cls); td.textContent = txt; td.className = `num ${cls.slice(1)} ${l == null ? 'faint' : l < 0 ? 'neg' : ''}`; };
   marca('.mc-mrs', l == null ? '—' : brl(l));
   marca('.mc-mpc', l == null ? '—' : pct(margem(i)));
+  try { avisoPrecoCompra(tr); } catch (_) { /* sem histórico */ }
 }
 function preencherLinhaCompra(tr) {
   const p = produtoPorLabel(tr.querySelector('.mc-prod').value);
@@ -4862,7 +5048,7 @@ function fecharBusca() { const b = $('#busca-global'); b.value = ''; renderBusca
    ========================================================= */
 const VIEWS = { marketing: vMarketing, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, baixas: vBaixas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
 function render() {
-  CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null;
+  CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; HIST_COMPRAS = null;
   const a = document.activeElement;
   const id = a && a.id && $('#main').contains(a) ? a.id : null;
   let sel = null;
@@ -5206,7 +5392,7 @@ const ACOES = {
   mktAds: async () => {
     ML.ocupado = true; ML.progresso = ''; render();
     try {
-      const r = await mlChamar('ads_sync', { desde: '2025-11-01', ate: hojeISO() });
+      const r = await mlChamar('ads_sync', { desde: addDias(hojeISO(), -88), ate: hojeISO() });
       toast(`Publicidade atualizada: ${plural(r.dias, 'dia', 'dias')}`);
       await mktCarregar();
     } catch (e) { toast(e.message, true); }
@@ -5350,6 +5536,12 @@ const ACOES = {
     DB.config.impostoPorMes = mp; commit('Alíquotas do imposto estimado salvas');
   },
   dreVerMes: el => { UI.dre.modo = 'mes'; UI.dre.mes = el.dataset.mes; render(); window.scrollTo(0, 0); },
+  dreExportar: () => abrirModal({
+    titulo: `Exportar DRE ${UI.dre.ano}`, largura: 460,
+    corpo: `<p class="hint" style="margin-top:0">O DRE do ano inteiro, mês a mês, com o total.</p>${campo('dre-fmt', 'Formato', '<select id="dre-fmt"><option value="pdf">PDF</option><option value="csv">Planilha (Excel)</option></select>')}`,
+    rodape: rodapePadrao('Exportar'),
+    onConfirm: () => { if (val('dre-fmt') === 'csv') ACOES.dreCsv(); else drePDF(); },
+  }),
   dreCsv: () => {
     const mm = finBase(), { keys, L, soma } = dreLinhas(UI.dre.ano, mm);
     const f = (v, t) => v == null ? '' : (t && t.includes('pct') ? (v * 100).toFixed(1) : v.toFixed(2)).replace('.', ',');
@@ -5359,6 +5551,14 @@ const ACOES = {
   },
   mlCriarAnuncio: el => modalCriarAnuncio(el.dataset.id),
   exportarBalanco: () => modalExportarBalanco(),
+  rentGrupo: el => { const U = UI.rent; U.soNeg = false; U.grupo = U.grupo === el.dataset.k ? '' : el.dataset.k; render(); },
+  vendasPrej: () => { UI.vendas.prej = !UI.vendas.prej; resetLimite(); render(); },
+  mktMeta: el => { DB.config.mktMetaPct = +el.dataset.v; commit(`Meta de marketing: ${pct(+el.dataset.v)} do faturamento`); },
+  compraHistProduto: el => modalHistoricoCompraProduto(el.dataset.id),
+  copiarParabens: async el => {
+    const txt = `Olá, equipe ${el.dataset.nome}! Tudo bem? Passando para agradecer: vocês foram o nosso fornecedor número 1 ${el.dataset.quando}. Obrigada pela parceria, pelo atendimento e pelas condições. Contamos com vocês nos próximos pedidos! Abraços, Bela Ordem`;
+    try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada'); } catch (_) { toast('Não foi possível copiar.', true); }
+  },
   precosSimuladosML: () => modalPrecosSimuladosML(),
   limparSimulacoes: () => {
     let n = 0; for (const u of DB.estoque) if (u.status === 'avenda' && u.sim) { delete u.sim; n++; }
@@ -5463,6 +5663,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.pend) { const x = (ML.pendCache || []).find(y => y.k === el.dataset.pend); if (x) { pendFeitas()[x.k] = x.sig; commit('Pendência resolvida'); } return; }
   if (el.dataset.nfdev) { DB.config.nfDevOk = { ...(DB.config.nfDevOk || {}), [el.dataset.nfdev]: hojeISO() }; commit('NF de devolução marcada como emitida'); return; }
+  if (el.dataset.mktMeta) { const v = parseFloat(String(el.value).replace(',', '.')); if (isFinite(v) && v >= 0 && v <= 50) { DB.config.mktMetaPct = v / 100; commit(`Meta de marketing: ${pct(v / 100)} do faturamento`); } return; }
   if (el.dataset.cfgAuto) { DB.config.mlEstoqueAuto = el.checked; commit(el.checked ? 'Estoque automático ligado' : 'Estoque automático desligado'); return; }
   if (el.dataset.mgReserva) { const v = Math.max(0, Math.min(99, Math.floor(+el.value || 0))); DB.config.mlReserva = v; commit(v ? `Reserva fora do ML: ${v} unidade(s) por produto` : 'Sem reserva fora do ML'); return; }
   if (el.dataset.mg) {
