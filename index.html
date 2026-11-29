@@ -1518,8 +1518,19 @@ function mlSemVinculo() {
   const semDinheiro = (ML.pedidos || []).filter(o => pedidoValido(o) && o.date_created.slice(0, 10) >= e.de && o.date_created.slice(0, 10) <= limite && !ids.has(String(o.id)));
   const porId = {}; for (const x of e.movs) if (x.i) porId[x.i] = (porId[x.i] || 0) + x.v;
   const todas = e.movs.filter(x => x.c === 'ml' && !x.k);
-  const semPedido = todas.filter(x => Math.abs(porId[x.i]) >= 0.01), anuladas = todas.length - semPedido.length;   // liberação cancelada/debitada depois, no mesmo ID, não conta
-  return { semDinheiro, semPedido, anuladas };
+  const vivas = todas.filter(x => Math.abs(porId[x.i]) >= 0.01), anuladas = todas.length - vivas.length;   // liberação cancelada/debitada depois, no mesmo ID, não conta
+  const OR = CONC_ORIGEM.mapa, porChave = {};
+  for (const o of ML.pedidos || []) for (const k of [o.id, o.pack_id, o.shipping_id]) if (k) (porChave[String(k)] = porChave[String(k)] || []).push(o);
+  const ligadas = [], foraML = [], semPedido = [];
+  for (const x of vivas) {
+    const og = OR[x.i];
+    if (og && og.tipo_pedido !== 'mercadolibre' && (og.operacao === 'pos_payment' || /presencial|link de pagamento/i.test(og.descricao || ''))) { foraML.push({ ...x, og }); continue; }
+    const ps = og?.pedido ? porChave[String(og.pedido)] : null;
+    if (ps?.length) { ligadas.push({ ...x, og, pedidos: ps }); ps.forEach(o => ids.add(String(o.id))); continue; }
+    semPedido.push(x);
+  }
+  const semDinheiro2 = semDinheiro.filter(o => !ids.has(String(o.id)));
+  return { semDinheiro: semDinheiro2, semPedido, anuladas, ligadas, foraML, consultadas: vivas.filter(x => OR[x.i]).length, total: vivas.length };
 }
 function vConciliacao() {
   const e = DB.extrato, U = UI.conc;
@@ -1555,10 +1566,13 @@ function vConciliacao() {
       <div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Fornecedor</th><th>NF</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
       ${forn.map(g => `<tr><td>${fdata(g.dFim)}</td><td>${esc(g.fornecedor || '')}</td><td>${esc(g.nf)}</td><td class="num">${brl(g.custo)}</td><td>${chipPagCompra(g)}</td><td class="acoes"><button class="btn btn-sm btn-soft" data-action="concPagarNF" data-chave="${esc(g.chave)}">Marcar paga</button></td></tr>`).join('') || vazioLinha(6, 'Todas as notas têm pagamento.')}</tbody></table></div>`;
   } else {
+    if (ml) setTimeout(autoOrigem, 50);
     corpo = !ml ? (ML.pedidosErro ? `<p class="empty-note">Não consegui carregar os pedidos do Mercado Livre: ${esc(ML.pedidosErro)}</p><button class="btn btn-soft" data-action="concRecarregar">Tentar de novo</button>` : '<p class="empty-note">Carregando os pedidos do Mercado Livre...</p>') : `<p class="note" style="margin-top:0">Pedidos do ML pagos há mais de 20 dias cujo dinheiro não apareceu no extrato, e liberações que não ligam a nenhum pedido.</p>
       <div class="sub-title">Pedidos sem dinheiro no extrato (${ml.semDinheiro.length})</div>
       <div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Pedido</th><th>Itens</th><th class="num">Pago</th></tr></thead><tbody>
       ${ml.semDinheiro.slice(0, 80).map(o => `<tr><td>${fdata(o.date_created.slice(0, 10))}</td><td class="muted">${esc(String(o.id))}</td><td>${esc((o.items || []).map(i => `${i.qty}× ${i.title}`).join(', '))}</td><td class="num">${brl(o.paid_amount)}</td></tr>`).join('') || vazioLinha(4, 'Nenhum.')}</tbody></table></div>
+      ${ml.ligadas.length || ml.foraML.length ? `<div class="info" style="margin-top:14px">${ml.ligadas.length ? `<b>${plural(ml.ligadas.length, 'liberação ligada', 'liberações ligadas')} a pedidos</b> pelo número do envio/pedido que o Mercado Pago informa (${brl(sum(ml.ligadas, x => x.v))}: frete e dinheiro de pedidos já lançados, não são vendas a mais). ` : ''}${ml.foraML.length ? `<b>${plural(ml.foraML.length, 'recebimento', 'recebimentos')} do Mercado Pago fora do ML</b> (${brl(sum(ml.foraML, x => x.v))}): venda presencial ou link de pagamento. São vendas físicas: ligue em Vendas Físicas.` : ''}</div>` : ''}
+      ${ml.foraML.length ? `<div class="sub-title" style="margin-top:14px">Recebimentos do Mercado Pago fora do ML (${ml.foraML.length})</div><div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Operação</th><th>Origem</th><th class="num">Valor</th></tr></thead><tbody>${ml.foraML.map(x => `<tr><td>${fdata(x.d)}</td><td class="muted">${esc(x.i)}</td><td>${origemPag(x.og)}</td><td class="num">${brl(x.v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="sub-title" style="margin-top:18px">Liberações sem pedido (${ml.semPedido.length} · ${brl(sum(ml.semPedido, x => x.v))}${ml.anuladas ? ` · ${ml.anuladas} anuladas no próprio extrato não entram` : ''}) ${ml.semPedido.length ? `<button class="btn btn-sm btn-soft" data-action="concOrigem" style="margin-left:10px" ${CONC_ORIGEM.carregando ? 'disabled' : ''}>${CONC_ORIGEM.carregando ? 'Consultando...' : 'Descobrir a origem no Mercado Pago'}</button>` : ''}</div>
       <div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Operação</th><th>Origem</th><th class="num">Valor</th></tr></thead><tbody>
       ${ml.semPedido.slice(0, 80).map(x => `<tr><td>${fdata(x.d)}</td><td class="muted">${esc(x.i)}</td><td>${origemPag(CONC_ORIGEM.mapa[x.i])}</td><td class="num">${brl(x.v)}</td></tr>`).join('') || vazioLinha(4, 'Nenhuma.')}</tbody></table></div>`;
@@ -1568,8 +1582,14 @@ function vConciliacao() {
     ${corpo}</div>`;
 }
 let CONC_G = null;
-const CONC_ORIGEM = { mapa: {}, carregando: false };
+const CONC_ORIGEM = { get mapa() { return DB?.config ? (DB.config.concOrigem = DB.config.concOrigem || {}) : {}; }, carregando: false };
 /* resume o que o Mercado Pago diz sobre um pagamento (venda de campanha, link, QR, etc.) */
+function autoOrigem() {
+  if (CONC_ORIGEM.carregando || CONC_ORIGEM.auto || !ML.pedidos || !DB.extrato?.movs?.length) return;
+  CONC_ORIGEM.auto = true;
+  const falta = mlSemVinculo().semPedido.filter(x => !CONC_ORIGEM.mapa[x.i]).length;
+  if (falta) ACOES.concOrigem();
+}
 function origemPag(p) {
   if (!p) return '<span class="faint">—</span>';
   if (p.erro) return `<span class="muted" title="${esc(p.msg || '')}">não achei (erro ${p.erro})</span>`;
@@ -4313,10 +4333,10 @@ const ACOES = {
     try {
       for (let k = 0; k < ids.length; k += 25) {
         const r = await mlChamar('pagamentos_mp', { ids: ids.slice(k, k + 25) });
-        for (const p of r.pagamentos || []) CONC_ORIGEM.mapa[String(p.id)] = p;
+        for (const p of r.pagamentos || []) { const { id, erro, msg, status, descricao, pedido, tipo_pedido, operacao, origem, metodo, tipo } = p; CONC_ORIGEM.mapa[String(id)] = { erro, msg, status, descricao, pedido, tipo_pedido, operacao, origem, metodo, tipo }; }
         render();
       }
-      toast('Origens consultadas');
+      salvar(); toast('Origens consultadas e ligadas aos pedidos');
     } catch (e) { erro(e.message || 'Falha ao consultar o Mercado Pago'); }
     CONC_ORIGEM.carregando = false; render();
   },
