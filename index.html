@@ -274,6 +274,8 @@ td.empty-cell{padding:40px;text-align:center;color:var(--faint);white-space:norm
 .lines th{position:static}
 .lines td{padding:6px;border-bottom:1px solid var(--line-2)}
 .lines input{height:32px;font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:0 8px;width:100%;min-width:80px;outline:none}
+/* caixinhas de marcar sempre no tamanho padrão (as regras de campo de texto não valem para elas) */
+input[type=checkbox],input[type=radio],.lines input[type=checkbox],.lines input[type=radio]{width:16px;height:16px;min-width:16px;padding:0;margin:0;border-radius:4px;flex:none;vertical-align:middle;accent-color:#1d1d27}
 .lines .w-prod{min-width:280px}
 .info{background:#f7f5fd;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#433a5e;line-height:1.5}
 .stat-row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
