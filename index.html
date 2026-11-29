@@ -1286,11 +1286,14 @@ function finBase() {
   for (const [k, b] of Object.entries(brutasML(null, ''))) lin(k).brutaMl = b.v;   // como no painel do ML (com canceladas e devoluções)
   // despesas que só aparecem no extrato do Mercado Pago: etiquetas impressas e outros impostos/taxas (contador incluído).
   // Etiquetas: se o mês já tem despesa lançada na categoria "Etiquetas ML", vale a lançada (não soma duas vezes).
-  const cx = caixaPorMes() || {};
-  for (const [k, g] of Object.entries(cx)) {
-    const x = lin(k), jaEtq = DB.despesas.some(d => (d.data || '').startsWith(k) && /etiqueta/i.test(d.categoria || ''));
-    if (!jaEtq) x.extEtq = -Math.min(0, g.g.etq || 0);
-    x.extImp = -Math.min(0, g.g.imp || 0);
+  // DAS/Simples pago pelo extrato não entra nos meses que já têm o imposto estimado (desde 09/2026, 4% sobre o ML): seria contado duas vezes.
+  for (const mv of DB.extrato?.movs || []) {
+    const grp = GRUPO_DE[mv.c], k = (mv.d || '').slice(0, 7);
+    if (!k || mv.v >= 0 || (grp !== 'etq' && grp !== 'imp')) continue;
+    const x = lin(k);
+    if (grp === 'etq') { if (!DB.despesas.some(d => (d.data || '').startsWith(k) && /etiqueta/i.test(d.categoria || ''))) x.extEtq += -mv.v; continue; }
+    if (impostoPctMes(k) > 0 && /simples nacional|pgdas|\bdas\b/i.test(String(mv.t || mv.desc || mv.n || ''))) continue;
+    x.extImp += -mv.v;
   }
   // imposto estimado: só sobre as vendas do ML (vendas físicas são para a família, sem nota). MEI até 08/2026 = 0%; ME desde 09/2026 = 4%
   for (const [k, x] of Object.entries(m)) x.imp = x.fatMl * impostoPctMes(k) / 100;
@@ -2462,10 +2465,14 @@ function pendencias() {
   if (ML.pendMl?.perguntas > 0) add('alta', `${plural(ML.pendMl.perguntas, 'pergunta sem resposta', 'perguntas sem resposta')} no ML`, 'Responder rápido ajuda a vender e a manter a reputação.', 'url:https://www.mercadolivre.com.br/perguntas/vendedor', 'Responder');
   if (ML.pendMl?.reclamacoes > 0) add('alta', `${plural(ML.pendMl.reclamacoes, 'reclamação aberta', 'reclamações abertas')} no ML`, 'Reclamação aberta afeta a reputação se passar do prazo.', 'url:https://www.mercadolivre.com.br/vendas/reclamacoes', 'Ver no ML');
   { const prej = new Set(); DB.estoque.forEach(u => { if (u.status === 'avenda' && u.venda && lucro(u) != null && lucro(u) < 0) prej.add(u.produto); }); if (prej.size) add('media', `${plural(prej.size, 'produto', 'produtos')} à venda com prejuízo`, 'O preço de venda não cobre custo, tarifa e frete. Revise o preço do anúncio.', 'estoque:avenda', 'Ver estoque'); }
-  if (conferenciaPendente()) add('media', 'Conferência de estoque da semana', DB.config.ultimaConferencia ? `Última conferência em ${fdata(DB.config.ultimaConferencia)}. Conte a prateleira e compare com o sistema.` : 'Você ainda não fez nenhuma conferência. Conte a prateleira e compare com o sistema.', 'conferencia', 'Conferir');
+  if (conferenciaPendente()) add('media', 'Conferência de estoque da semana', DB.config.ultimaConferencia ? `Última conferência em ${fdata(DB.config.ultimaConferencia)}${DB.config.ultimaConferenciaStatus ? ` (${DB.config.ultimaConferenciaStatus})` : ''}. Conte a prateleira e compare com o sistema.` : 'Você ainda não fez nenhuma conferência. Conte a prateleira e compare com o sistema.', 'conferencia', 'Conferir');
   if (ML.status && !ML.status.connected) add('alta', 'Mercado Livre desconectado', 'Sem conexão, as vendas novas não chegam. Reconecte em Dados e backup.', 'go:config', 'Conectar');
   if (ML.autoMsg && ML.autoMsg.startsWith('Sincronização automática falhou')) add('alta', 'Sincronização com o ML falhou', ML.autoMsg, 'go:config', 'Ver');
-  if (ML.pedidos?.length) { const dv = devolucoesML().conferir; if (dv.length) add('alta', `${plural(dv.length, 'devolução do ML', 'devoluções do ML')} para conferir`, 'Pedido cancelado ou reembolsado depois de enviado: diga se o produto voltou para o estoque.', 'mldevol', 'Conferir'); }
+  if (ML.pedidos?.length) {
+    const dv = devolucoesML().conferir, n = e => dv.filter(x => x.estado === e).length;
+    if (n('chegou') + n('sem')) add('alta', `${plural(n('chegou') + n('sem'), 'devolução do ML', 'devoluções do ML')} para conferir`, `${n('chegou') ? `${n('chegou')} chegaram segundo o ML: confira o produto e o lote e dê o check. ` : ''}${n('sem') ? `${n('sem')} reembolsadas sem devolução: diga se o produto voltou.` : ''}`, 'mldevol', 'Conferir');
+    if (n('caminho')) add('baixa', `${plural(n('caminho'), 'devolução a caminho', 'devoluções a caminho')}`, 'Quando o pacote chegar, confira o produto e o lote e marque Recebi: só aí ele volta ao estoque.', 'mldevol', 'Ver');
+  }
   if (ML.pedidos?.length) {
     const L = mlAnalisar().filter(l => l.estado !== 'ja'), c = e => L.filter(l => l.estado === e).length;
     const lancar = c('nova') + c('dup') + c('bonif'), rev = c('semestoque') + c('semprod') + c('prov') + c('revisar');
@@ -2620,12 +2627,29 @@ function devolucoesML() {
       if (us.length > q) { auto.push({ o, us: [...us].sort((a, b) => String(a.id).localeCompare(String(b.id))).slice(q), motivo: 'a venda tinha sido lançada duas vezes' }); continue; }
     }
     if (!extra.length) continue;
-    const dv = o.devolucao || {};
-    if (o.status === 'cancelled' && envioNaoSaiu(o)) auto.push({ o, us: extra, motivo: 'cancelado antes do envio' });
-    else if (dv.retorno === 'delivered' || dv.retorno_envio === 'delivered') auto.push({ o, us: extra, motivo: 'a devolução chegou até você' });
-    else conferir.push({ o, us: extra, motivo: dv.retorno ? `devolução: ${dv.retorno}` : o.envio_status === 'not_delivered' ? 'não foi entregue (o pacote volta para você)' : dv.claim_id ? 'reclamação sem devolução do produto' : 'reembolsado depois de enviado' });
+    const dv = o.devolucao || {}, sub = o.envio_sub || '';
+    if (o.status === 'cancelled' && envioNaoSaiu(o)) { auto.push({ o, us: extra, motivo: 'cancelado antes do envio' }); continue; }
+    // produto enviado: só volta ao estoque quando VOCÊ dá o check de que chegou (o ML dizer "entregue" não basta)
+    let estado, motivo;
+    if (dv.retorno === 'delivered' || dv.retorno_envio === 'delivered' || (/returned/.test(sub) && !/returning/.test(sub))) { estado = 'chegou'; motivo = 'o ML diz que a devolução foi entregue a você'; }
+    else if (['shipped', 'pending', 'label_generated', 'ready_to_ship', 'in_transit'].includes(dv.retorno) || ['shipped', 'in_transit', 'ready_to_ship', 'handling'].includes(dv.retorno_envio) || /returning/.test(sub) || (o.envio_status === 'not_delivered' && !dv.claim_id)) { estado = 'caminho'; motivo = o.envio_status === 'not_delivered' ? 'não foi entregue: o pacote está voltando' : 'devolução a caminho'; }
+    else { estado = 'sem'; motivo = dv.claim_id ? 'reembolsado sem devolução do produto' : 'reembolsado depois de enviado'; }
+    conferir.push({ o, us: extra, estado, motivo });
   }
   return { auto, conferir };
+}
+/* Lote da embalagem devolvida: é o mesmo da unidade enviada? é de alguma compra sua? (protege contra produto trocado/falsificado)
+   O lote é do LOTE de fabricação (várias unidades iguais), não de uma unidade só: confirma que veio de uma compra sua, não que é a mesma caixa. */
+const normLote = l => String(l || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function checarLote(produtoId, lote, enviados = []) {
+  const l = normLote(lote); if (!l) return null;
+  const P = mapaProdutos();
+  if (enviados.some(u => normLote(u.lote) === l)) return { ok: 'sim', txt: '✓ É o lote da unidade que você enviou' };
+  const doProd = DB.estoque.filter(u => u.produto === produtoId && normLote(u.lote) === l);
+  if (doProd.length) { const u = doProd[0]; return { ok: 'compra', txt: `⚠ Lote de uma compra sua (${u.fornecedor || '—'}${u.nf ? `, NF ${u.nf}` : ''}, ${fdata(u.dCompra)}), mas não é o da unidade enviada nesse pedido` }; }
+  const outro = DB.estoque.find(u => normLote(u.lote) === l);
+  if (outro) return { ok: 'outro', txt: `⚠ Esse lote é de outro produto seu: ${P[outro.produto]?.nome || ''}` };
+  return { ok: 'nao', txt: '✗ Esse lote não é de nenhuma compra sua: pode ser produto trocado ou falsificado. Abra reclamação no ML antes de devolver ao estoque.' };
 }
 function aplicarDevolucoesAuto() {
   const { auto } = devolucoesML();
@@ -2638,25 +2662,42 @@ function aplicarDevolucoesAuto() {
 }
 function modalDevolucoesML() {
   const { conferir } = devolucoesML();
-  if (!conferir.length) return toast('Nenhuma devolução para conferir.');
-  const P = mapaProdutos();
-  const corpo = `<div class="info">Pedidos cancelados ou reembolsados <b>depois de enviados</b>. O site não sabe se o produto voltou: diga o que aconteceu com cada um.<br><span class="hint"><b>Voltou</b>: a unidade volta para "À venda". <b>Não voltou</b>: a venda fica sem receita e o lucro mostra o prejuízo (custo do produto + o que o ML não devolveu).</span></div>
-  <div class="table-wrap livre" style="margin-top:12px;max-height:55vh;overflow:auto"><table><thead><tr><th>Data</th><th>Produto</th><th class="num">Un.</th><th>Situação no ML</th><th>O produto voltou?</th></tr></thead><tbody>
-  ${conferir.map((x, k) => `<tr><td>${fdata(dataBR(x.o.date_created))}</td><td>${esc(P[x.us[0].produto]?.nome || x.o.items?.[0]?.title || '')}</td><td class="num">${x.us.length}</td><td class="muted">${esc(x.motivo)}</td>
-    <td style="white-space:nowrap"><label class="check"><input type="radio" name="dv-${k}" value="voltou"> Voltou</label> <label class="check"><input type="radio" name="dv-${k}" value="perdido"> Não voltou</label></td></tr>`).join('')}
+  if (!conferir.length) return toast('Nenhuma devolução pendente.');
+  const P = mapaProdutos(), ordem = { chegou: 0, caminho: 1, sem: 2 };
+  conferir.sort((a, b) => ordem[a.estado] - ordem[b.estado] || a.o.date_created.localeCompare(b.o.date_created));
+  const CH = { chegou: ['c-green', 'Chegou (ML)'], caminho: ['c-blue', 'A caminho'], sem: ['c-orange', 'Sem devolução'] };
+  const corpo = `<div class="info">Produtos enviados que voltam (ou não) para você. <b>Nada volta ao estoque sozinho:</b> quando o pacote chegar, confira o produto, digite o lote da embalagem e marque <b>Recebi</b>.<br>
+    <span class="hint">O lote é conferido com a unidade que você enviou e com as suas compras. Lote que não é seu = possível produto trocado ou falsificado: abra reclamação no ML. <b>Não voltou</b>: a venda fica sem receita e o lucro mostra o prejuízo.</span></div>
+  <div class="table-wrap livre" style="margin-top:12px;max-height:55vh;overflow:auto"><table><thead><tr><th>Situação</th><th>Venda</th><th>Produto</th><th class="num">Un.</th><th>Lote enviado</th><th>Lote da embalagem</th><th></th></tr></thead><tbody>
+  ${conferir.map((x, k) => { const [cor, rot] = CH[x.estado], lotes = [...new Set(x.us.map(u => u.lote).filter(Boolean))];
+    return `<tr><td><span class="chip ${cor}" title="${esc(x.motivo)}">${rot}</span><div class="hint">${esc(x.motivo)}</div></td><td>${fdata(dataBR(x.o.date_created))}<div class="hint">#${x.o.pack_id || x.o.id}</div></td><td>${esc(P[x.us[0].produto]?.nome || x.o.items?.[0]?.title || '')}</td><td class="num">${x.us.length}</td>
+      <td class="muted">${lotes.length ? esc(lotes.join(', ')) : 'sem lote registrado'}</td>
+      <td><input class="dv-lote" data-k="${k}" placeholder="opcional" style="width:120px" aria-label="Lote da embalagem devolvida"><div class="hint dv-lote-r" data-k="${k}" style="max-width:260px"></div></td>
+      <td style="white-space:nowrap"><label class="check"><input type="radio" name="dv-${k}" value="voltou"> Recebi</label> <label class="check"><input type="radio" name="dv-${k}" value="perdido"> Não voltou</label></td></tr>`; }).join('')}
   </tbody></table></div>`;
   abrirModal({
-    titulo: 'Devoluções do Mercado Livre', corpo, largura: 980, rodape: rodapePadrao('Salvar'), dados: { devol: conferir },
+    titulo: 'Devoluções do Mercado Livre', corpo, largura: 1180, rodape: rodapePadrao('Salvar'), dados: { devol: conferir },
     onConfirm: () => {
-      let v = 0, p = 0;
+      let v = 0, p = 0; const hoje = hojeISO();
       MODAL.devol.forEach((x, k) => {
-        const r = document.querySelector(`input[name="dv-${k}"]:checked`)?.value;
-        if (r === 'voltou') { devolverUnidades(x.us); x.us.forEach(u => { u.mlPedido = null; delete u.mlEst; }); v += x.us.length; }
-        if (r === 'perdido') { x.us.forEach(u => { u.mlPerdido = true; }); p += x.us.length; }
+        const r = document.querySelector(`input[name="dv-${k}"]:checked`)?.value; if (!r) return;
+        const lote = document.querySelector(`.dv-lote[data-k="${k}"]`)?.value.trim() || '', ch = checarLote(x.us[0].produto, lote, x.us);
+        if (r === 'voltou') {
+          devolverUnidades(x.us);
+          x.us.forEach(u => { u.devRecebida = { data: hoje, pedido: x.o.id, lote: lote || null, lote_ok: ch?.ok || null }; u.mlPedido = null; delete u.mlEst; });
+          notifAdd('cancelamento', `Devolução recebida: ${plural(x.us.length, 'unidade voltou', 'unidades voltaram')} ao estoque${lote ? ` · lote ${lote} ${ch?.ok === 'sim' ? 'confere' : 'NÃO confere com o enviado'}` : ''}`, { oid: x.o.id, devolvido: true });
+          v += x.us.length;
+        }
+        if (r === 'perdido') { x.us.forEach(u => { u.mlPerdido = true; u.devNaoVoltou = hoje; }); p += x.us.length; }
       });
       alinharUnidadesML();
       commit(`${plural(v, 'unidade voltou', 'unidades voltaram')} ao estoque, ${plural(p, 'marcada', 'marcadas')} como não devolvida`);
     },
+  });
+  $('#modal-root').addEventListener('input', e => {
+    if (!e.target.classList.contains('dv-lote')) return;
+    const k = +e.target.dataset.k, x = conferir[k], ch = checarLote(x.us[0].produto, e.target.value, x.us), out = document.querySelector(`.dv-lote-r[data-k="${k}"]`);
+    if (out) { out.textContent = ch ? ch.txt : ''; out.style.color = !ch ? '' : ch.ok === 'sim' ? '#0f766e' : ch.ok === 'nao' ? '#b42318' : '#9a6700'; }
   });
 }
 /* Cria os avisos de venda/cancelamento do ML ainda não avisados (só pedidos a partir de quando o recurso foi ligado) */
@@ -2800,7 +2841,10 @@ const ehMarketing = c => c.subtipo === 'PADS' || c.marketplace === 'ESHOP' || /p
 /* O que entra no DRE é só o que você paga de fato à parte ("Pagamentos feitos" da fatura): publicidade, Minha página, devolução, impostos cobrados por fora.
    O que o ML debita na própria operação de venda (tarifa de venda, frete, parcelamento, custo do Mercado Pago, cancelamentos) já está no lucro de cada venda.
    O campo "debitado" vem do ML: YES = debitado na operação, NO = pago por fora, INAPPLICABLE = cancelamentos (só os de marketing abatem o que você paga). */
-const jaNoLucro = c => { const d = c.debitado; if (d === 'NO') return false; if (d === 'YES') return true; return !ehMarketing(c); };
+const jaNoLucro = c => {
+  // frete do Mercado Envios cobrado à parte (ex.: nov/2025) já está no frete de cada venda: não soma de novo
+  if (c.subtipo === 'CDSB' || (/mercado envios/i.test(c.descricao || '') && !/devolu/i.test(c.descricao || ''))) return true;
+  const d = c.debitado; if (d === 'NO') return false; if (d === 'YES') return true; return !ehMarketing(c); };
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 /* publicidade e cobranças do ML: atualiza sozinho (no máximo de 6 em 6 horas), sem precisar clicar */
 async function mktAuto() {
@@ -3617,7 +3661,8 @@ function modalConferencia() {
     <td class="num"><b>${esp(p)}</b>${st[p.id].sep ? `<div class="hint">${st[p.id].sep} separado</div>` : ''}</td>
     <td><input class="cf-n" type="number" min="0" inputmode="numeric" value="${esc(prog[p.id] ?? '')}" style="width:78px" aria-label="Contado: ${esc(p.nome)}"></td>
     <td class="cf-s"></td><td><button class="btn btn-sm btn-soft cf-ok">Confere</button></td></tr>`;
-  const corpo = `<p class="muted" style="margin:0 0 10px">Conte o que está na prateleira (inclui os separados: vendidos e ainda não enviados). Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
+  const hist = (DB.conferencias || []).slice(0, 5);
+  const corpo = `${hist.length ? `<div class="hint" style="margin:0 0 8px">Últimas conferências: ${hist.map(c => `${fdata(c.data)} <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span>`).join(' · ')}</div>` : ''}<p class="muted" style="margin:0 0 10px">Conte o que está na prateleira (inclui os separados: vendidos e ainda não enviados). Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
     <div class="toolbar"><span id="cf-prog" class="chip"></span></div>
     <div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th class="num">Sistema</th><th>Contado</th><th></th><th></th></tr></thead><tbody id="cf-corpo">${ps.map(linha).join('')}</tbody></table></div>`;
   const atualizar = () => {
@@ -3656,11 +3701,65 @@ function finalizarConferencia(ps, esp) {
     linhas.push({ p, n, d: n - esp(p) });
   }
   if (!linhas.length) return erro('Preencha ao menos um item.');
-  const difs = linhas.filter(x => x.d !== 0), falt = difs.filter(x => x.d < 0), sobr = difs.filter(x => x.d > 0);
-  const msg = `${linhas.length} produto(s) conferido(s), ${linhas.length - difs.length} sem diferença.`
-    + (falt.length ? `<br><br><b>Faltas</b> (vão para "Ajuste de estoque", para você revisar):<br>${falt.map(x => `${esc(x.p.nome)}: ${x.d}`).join('<br>')}` : '')
-    + (sobr.length ? `<br><br><b>Sobras</b> (entram como bonificação, custo 0):<br>${sobr.map(x => `${esc(x.p.nome)}: +${x.d}`).join('<br>')}` : '');
-  confirmar('Finalizar conferência', msg, () => aplicarConferencia(difs), { texto: 'Aplicar' });
+  const difs = linhas.filter(x => x.d !== 0);
+  if (!difs.length) {           // bateu tudo: só registra a conferência como correta
+    registrarConferencia('correta', linhas);
+    commit(`Conferência correta: ${plural(linhas.length, 'produto conferido', 'produtos conferidos')} em ${fdata(hojeISO())}`);
+    return;
+  }
+  modalDivergencia(linhas, difs);
+  return false;
+}
+/* Conferências guardadas (data, correta/divergente e o que foi contado de cada produto): prova de estoque quando o cliente diz que não recebeu */
+function registrarConferencia(status, linhas) {
+  const l = DB.conferencias = DB.conferencias || [];
+  l.unshift({ id: uid(), data: hojeISO(), quando: new Date().toISOString(), status, itens: linhas.map(({ p, n, d }) => ({ pid: p.id, esperado: n - d, contado: n })) });
+  if (l.length > 200) l.length = 200;
+  DB.config.ultimaConferencia = hojeISO(); DB.config.ultimaConferenciaStatus = status;
+  try { localStorage.removeItem(CONF_LS); } catch (_) { /* sem cache */ }
+  recalcPendencias();
+}
+function ultimaConferenciaProduto(pid) {
+  for (const c of DB.conferencias || []) { const it = c.itens.find(i => i.pid === pid); if (it) return { ...it, data: c.data, status: it.contado === it.esperado ? 'correta' : 'divergente' }; }
+  return null;
+}
+/* Relatório para colar no chat do Claude: cada divergência com compras, saídas recentes, separados e devoluções do produto */
+function relatorioConferencia(linhas, difs) {
+  const P = mapaProdutos(), VF = mapaVF(), O = new Map((ML.pedidos || []).map(o => [o.id, o])), d45 = addDias(hojeISO(), -45), st = statsProdutos();
+  const dv = devolucoesML().conferir;
+  const blocos = difs.map(({ p, n, d }) => {
+    const us = DB.estoque.filter(u => u.produto === p.id), comp = {};
+    for (const u of [...us].sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || ''))) { const k = `${fdata(u.dCompra)} · ${u.fornecedor || '—'}${u.nf ? ` NF ${u.nf}` : ' sem NF'}`; comp[k] = (comp[k] || 0) + 1; }
+    const saidas = us.filter(u => u.status === 'vendido' && u.dVenda >= d45).sort((a, b) => b.dVenda.localeCompare(a.dVenda)).map(u => {
+      const o = u.mlPedido ? O.get(u.mlPedido) : null;
+      return `    - ${fdata(u.dVenda)}: ${u.mlPedido ? `ML pedido ${u.mlPedido}${o ? ` (${o.status}, envio ${o.envio_status || '—'}${o.envio_sub ? '/' + o.envio_sub : ''})` : ''}` : u.vendaFisica ? `venda física/ajuste: ${VF[u.vendaFisica]?.pessoa || ''}` : 'baixa sem pedido'}${u.mlPerdido ? ' [reembolsado, não voltou]' : ''}`;
+    });
+    const dvs = dv.filter(x => x.us.some(u => u.produto === p.id)).map(x => `    - pedido ${x.o.id}: ${x.estado} (${x.motivo}), ${x.us.length} un.`);
+    const ult = ultimaConferenciaProduto(p.id);
+    return `• SKU ${p.sku ?? '—'} ${p.nome}: o sistema esperava ${n - d} (${st[p.id].disp} à venda + ${st[p.id].sep} separados para envio), contei ${n} → ${d > 0 ? '+' : ''}${d}
+  Compras/entradas (data · fornecedor · NF: unidades):
+${Object.entries(comp).map(([k, q]) => `    - ${k}: ${q}`).join('\n') || '    - nenhuma'}
+  Saídas dos últimos 45 dias:
+${saidas.join('\n') || '    - nenhuma'}
+  Devoluções pendentes:
+${dvs.join('\n') || '    - nenhuma'}
+  Última conferência deste produto: ${ult ? `${fdata(ult.data)}, ${ult.status} (esperado ${ult.esperado}, contado ${ult.contado})` : 'nenhuma'}`;
+  });
+  return `Claude, fiz a conferência de estoque do site Bela Ordem em ${fdata(hojeISO())} e deu diferença em ${plural(difs.length, 'produto', 'produtos')} (${linhas.length - difs.length} bateram).
+Encontre o motivo de cada divergência com os dados abaixo. Se precisar, consulte os pedidos e o banco do site (Supabase "ML Admin": tabelas bo_dados e ml_orders) e o Mercado Livre. Não altere nada no estoque sem me perguntar antes.
+
+${blocos.join('\n\n')}`;
+}
+function modalDivergencia(linhas, difs) {
+  const corpo = `<div class="info">${linhas.length - difs.length} de ${linhas.length} produtos bateram. <b>${plural(difs.length, 'produto', 'produtos')} com diferença:</b></div>
+  <div class="table-wrap livre" style="margin-top:10px;max-height:40vh;overflow:auto"><table><thead><tr><th>Produto</th><th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead><tbody>
+  ${difs.map(({ p, n, d }) => `<tr><td>${esc(p.nome)}</td><td class="num">${n - d}</td><td class="num">${n}</td><td class="num ${d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`).join('')}
+  </tbody></table></div>
+  <p class="hint" style="margin-top:10px"><b>Copiar relatório para o Claude</b>: copia um texto com as compras, saídas, separados e devoluções de cada produto com diferença. Cole no chat do Claude e peça para achar o motivo. <b>Salvar como divergente</b> registra a conferência sem mexer no estoque. <b>Ajustar o estoque</b> dá baixa nas faltas (como "Ajuste de estoque") e lança as sobras como bonificação.</p>`;
+  abrirModal({
+    titulo: 'Conferência com diferença', corpo, largura: 760, dados: { conf: { linhas, difs } },
+    rodape: `<button class="btn btn-soft" data-action="confAjustar">Ajustar o estoque</button><button class="btn btn-soft" data-action="confSalvarDiv">Salvar como divergente</button><button class="btn btn-dark" data-action="confCopiar">${ic('clipboard', 16)} Copiar relatório para o Claude</button>`,
+  });
 }
 function aplicarConferencia(difs) {
   const hoje = hojeISO();
@@ -3737,7 +3836,7 @@ function modalProduto(id = null) {
   <div class="form-grid"><div class="f full"><span class="lbl">Categorias</span><div class="chips" style="gap:8px">${DB.config.tipos.map(t => `<label class="check" style="background:#f6f6f9;padding:6px 10px;border-radius:8px"><input type="checkbox" class="pr-tipo" value="${esc(t)}" ${(p.tipos || []).includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div></div>
   <div class="form-grid">${campo('pr-ncm', 'NCM', inputTxt('pr-ncm', p.ncm))}${campo('pr-ean', 'EAN', inputTxt('pr-ean', p.ean))}</div>
   <div class="form-grid">${campo('pr-eanalt', 'Outros EANs (separados por vírgula)', inputTxt('pr-eanalt', (p.eanAlt || []).join(', ')), 'full')}</div>
-  ${st ? `<div class="stat-row"><div class="stat"><span>Disponível</span><b>${st.disp}</b></div><div class="stat"><span>Separado</span><b>${st.sep}</b></div><div class="stat"><span>Vendidos</span><b>${st.vend}</b></div><div class="stat"><span>Custo médio</span><b>${brl(st.cc ? st.sc / st.cc : null)}</b></div><div class="stat"><span>Margem média</span><b>${pct(st.cm ? st.sm / st.cm : null)}</b></div></div>` : ''}${id ? analiseComprasHTML(id) : ''}`;
+  ${st ? `<div class="stat-row"><div class="stat"><span>Disponível</span><b>${st.disp}</b></div><div class="stat"><span>Separado</span><b>${st.sep}</b></div><div class="stat"><span>Vendidos</span><b>${st.vend}</b></div><div class="stat"><span>Custo médio</span><b>${brl(st.cc ? st.sc / st.cc : null)}</b></div><div class="stat"><span>Margem média</span><b>${pct(st.cm ? st.sm / st.cm : null)}</b></div></div>` : ''}${id ? (u => u ? `<p class="hint" style="margin:6px 0">Última conferência: ${fdata(u.data)} · <b>${u.status}</b> (esperado ${u.esperado}, contado ${u.contado})</p>` : '')(ultimaConferenciaProduto(id)) : ''}${id ? analiseComprasHTML(id) : ''}`;
   const esquerda = id ? (st.n ? `<span class="hint left">Tem ${st.n} unidades no histórico, por isso não pode ser excluído</span>` : `<button class="btn btn-sm btn-danger left" data-action="excluirProduto" data-id="${id}">Excluir produto</button>`) : '';
   abrirModal({
     titulo: id ? 'Editar produto' : 'Novo produto', corpo, largura: 680, rodape: rodapePadrao('Salvar', esquerda),
@@ -4070,6 +4169,14 @@ const ACOES = {
     const li = document.querySelector(`[data-semk="${el.dataset.k}"]`);
     if (li) li.innerHTML = `<span>✓ ${esc(it.nome)} → ${esc(p.nome)}</span><span class="chip c-green">vinculado pelo EAN</span>`;
   },
+  confCopiar: async () => {
+    const { linhas, difs } = MODAL.conf, txt = relatorioConferencia(linhas, difs);
+    try { await navigator.clipboard.writeText(txt); }
+    catch (e) { const t = document.createElement('textarea'); t.value = txt; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('Relatório copiado: cole no chat do Claude');
+  },
+  confSalvarDiv: () => { const { linhas, difs } = MODAL.conf; registrarConferencia('divergente', linhas); fecharModal(); commit(`Conferência salva como divergente (${plural(difs.length, 'produto', 'produtos')} com diferença). O estoque não foi alterado.`); },
+  confAjustar: () => { const { linhas, difs } = MODAL.conf; registrarConferencia('divergente (ajustada)', linhas); fecharModal(); aplicarConferencia(difs); },
   criarProdNota: el => {
     const onde = el.dataset.onde, lista = onde === 'compra' ? MC_SEM : (MODAL?.faltantes || []);
     const ks = el.dataset.k === 'todos' ? lista.map((_, k) => k).filter(k => !acharProdutoXml(lista[k])) : [+el.dataset.k];
