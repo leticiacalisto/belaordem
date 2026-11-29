@@ -555,11 +555,12 @@ async function atender(req: Request): Promise<Response> {
     if (action === "list_desde") {
       const desde = body.desde ? new Date(Date.parse(String(body.desde)) - 3 * 60_000).toISOString() : null;
       const off = Number(body.offset) || 0;
-      let q = db.from("ml_orders").select("*").order("synced_at", { ascending: true }).range(off, off + 999);
-      if (desde) q = q.gt("synced_at", desde);
+      // com "desde": os que mudaram, em ordem de sincronização; sem "desde" (carga completa): por id, que não muda durante a leitura
+      let q = desde ? db.from("ml_orders").select("*").gt("synced_at", desde).order("synced_at", { ascending: true }).range(off, off + 999)
+        : db.from("ml_orders").select("*").order("id", { ascending: true }).range(off, off + 999);
       const { data, error } = await q;
       if (error) throw error;
-      return json({ orders: data, ate: data?.length ? data[data.length - 1].synced_at : (body.desde ?? null), agora: new Date().toISOString() });
+      return json({ orders: data, ate: desde && data?.length ? data[data.length - 1].synced_at : (body.desde ?? null), agora: new Date().toISOString() });
     }
     if (action === "list") {
       const off = Number(body.offset) || 0, lim = Math.min(Number(body.limit) || 1000, 1000);

@@ -1909,11 +1909,12 @@ async function mlListarTudo({ completo = false } = {}) {
   if (!Array.isArray(cache) || !cheio || Date.now() - Date.parse(cheio) > 24 * 3600e3) { cache = []; ate = null; }
   const mapa = new Map(cache.map(o => [o.id, o]));
   try {
-    for (let off = 0, k = 0; k < 20; k++, off += 1000) {
-      const r = await mlChamar('list_desde', { desde: ate, offset: ate ? 0 : off });
-      for (const o of r.orders || []) mapa.set(o.id, o);
-      if (ate) { if (r.ate) ate = r.ate; if ((r.orders || []).length < 1000) break; }
-      else if ((r.orders || []).length < 1000) { ate = r.ate || r.agora; break; }
+    if (ate) {                      // só o que mudou desde a última vez
+      for (let k = 0; k < 20; k++) { const r = await mlChamar('list_desde', { desde: ate }); for (const o of r.orders || []) mapa.set(o.id, o); if (r.ate) ate = r.ate; if ((r.orders || []).length < 1000) break; }
+    } else {                        // carga completa por id; a marca é a hora do servidor no começo da leitura
+      let inicio = null;
+      for (let off = 0, k = 0; k < 20; k++, off += 1000) { const r = await mlChamar('list_desde', { offset: off }); if (!inicio) inicio = r.agora; for (const o of r.orders || []) mapa.set(o.id, o); if ((r.orders || []).length < 1000) break; }
+      ate = inicio;
     }
   } catch (e) {            // servidor ainda sem a ação nova: carrega tudo do jeito antigo
     const todos = []; for (let off = 0; ; off += 1000) { const { orders } = await mlChamar('list', { limit: 1000, offset: off }); todos.push(...orders); if (orders.length < 1000) return todos; }
