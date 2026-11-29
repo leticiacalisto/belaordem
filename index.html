@@ -1267,7 +1267,7 @@ function finBase() {
     if (u.dCompra && !(u.fornecedor || '').includes('onifica')) lin(u.dCompra.slice(0, 7)).compras += u.custo || 0;
     if (u.status !== 'vendido' || !u.dVenda) continue;
     const x = lin(u.dVenda.slice(0, 7)), c = canalUnidade(u, VFm), v = u.venda || 0;
-    if (c === 'consumo') { x.consumo += u.custo || 0; continue; }
+    if (c === 'consumo') { x.consumo += u.custo || 0; continue; }   // baixa: nunca entra em receita nem no custo das vendas
     if (c === 'ajuste') { x.ajuste += u.custo || 0; continue; }
     if (c === 'ml') x.fatMl += v; else x.fatFis += v;
     x.un++; x.taxas += v * (u.taxa || 0); x.fretes += u.frete || 0; x.cmv += u.custo || 0;
@@ -1383,7 +1383,7 @@ function vFinanceiro() {
     ${kpiFin('A receber', brl(aReceber), `<div class="kpi-s">${plural(pend.length, 'venda física pendente', 'vendas físicas pendentes')}</div>`)}
     ${kpiFin('Estoque a custo', brl(estoqueCusto), `<div class="kpi-s">dinheiro parado nas unidades à venda</div>`)}
     ${kpiFin('Caixa do período (estimado)', brl(entradas - saidas), `<div class="kpi-s">${brl(entradas)} entrou − ${brl(saidas)} saiu</div>`, entradas - saidas < 0)}
-    ${kpiFin('Consumo próprio e perdas', brl(c.perdas), `<div class="kpi-s">${brl(x.consumo)} consumo · ${brl(x.ajuste)} ajustes de estoque</div>`)}
+    ${kpiFin('Baixas (sem venda)', brl(c.perdas), `<div class="kpi-s">${brl(x.consumo)} consumo próprio · ${brl(x.ajuste)} baixas no estoque, a custo</div>`)}
   </div></div>
   <div class="grid-side"><div>
     <section class="block"><div class="sec-head"><h2>Faturamento por mês</h2><span class="hint">últimos 12 meses</span></div><div class="card" style="padding:14px 18px">${barrasMensais(serieF)}</div></section>
@@ -1465,7 +1465,8 @@ function dreLinhas(ano, m) {
     ...(DB.config.impostoPct || Object.keys(DB.config.impostoPorMes || {}).length ? [['(−) Impostos estimados (sobre as vendas do ML)', x => cm(x).imp]] : []),
     ...(DB.extrato?.movs?.length ? [['DAS pago no extrato (deste mês, pago no seguinte)', x => x.dasPago || 0, 'sub'], ['Diferença DAS pago − imposto estimado', x => (x.dasPago || 0) && cm(x).imp ? (x.dasPago || 0) - cm(x).imp : 0, 'sub']] : []),
     ['Resultado operacional', x => cm(x).op, 'b'],
-    ['(−) Consumo próprio (a custo)', x => x.consumo], ['(−) Perdas e ajustes de estoque (a custo)', x => x.ajuste],
+    ['(−) Baixas: saíram do estoque sem venda (aba Vendas → Baixas, a custo)', x => x.consumo + x.ajuste, 'b'],
+    ['(−) Consumo próprio', x => x.consumo, 'sub'], ['(−) Baixas no estoque (vencido, avariado, perdido, doação, contagem)', x => x.ajuste, 'sub'],
     ['Lucro líquido', x => cm(x).ll, 'b total'],
     ['Margem líquida', x => { const c = cm(x); return c.bruta ? c.ll / c.bruta : null; }, 'pct'],
   ];
@@ -1488,7 +1489,7 @@ function vDRE() {
   ${L.map(([rot, f, t = '']) => `<tr class="${t.includes('total') ? 'total' : ''} ${t.includes('sub') ? 'sub' : ''}"><td>${t.includes('b') ? `<b style="font-weight:500">${rot}</b>` : rot}</td>${keys.map(k => cel(m[k], f, t)).join('')}${cel(soma, f, t)}</tr>`).join('')}
   <tr class="sub"><td>Alíquota do imposto estimado (%) <button class="btn btn-sm btn-soft" data-action="dreAliquotas" title="Salva as alíquotas digitadas nesta linha. Mês em branco usa o último informado antes dele.">Salvar alíquotas</button></td>${keys.map(k => `<td class="num"><input data-aliq-mes="${k}" inputmode="decimal" value="${esc(fmtIn((DB.config.impostoPorMes || {})[k]))}" placeholder="${fmtIn(impostoPctMes(k))}" style="width:56px;text-align:right" aria-label="Alíquota de ${nomeMes(k)}"></td>`).join('')}<td></td></tr>
   </tbody></table></div>` : '<div class="table-wrap livre"><table><tbody>' + vazioLinha(3, 'Sem movimento neste ano.') + '</tbody></table></div>'}
-  <p class="note">Faturamento e custo entram no mês da venda. Tarifas e fretes são os reais de cada pedido. Do ML entra só o que você paga de fato à parte (os "Pagamentos feitos" da fatura: publicidade, Minha página, devolução e impostos cobrados por fora). Parcelamento, custo do Mercado Pago, frete e cancelamentos são debitados na própria venda e já estão na tarifa e no frete de cada pedido. Consumo próprio e perdas aparecem a custo, depois do resultado operacional, para não distorcer o custo das mercadorias vendidas.</p></div>`;
+  <p class="note">Faturamento e custo entram no mês da venda. Tarifas e fretes são os reais de cada pedido. Do ML entra só o que você paga de fato à parte (os "Pagamentos feitos" da fatura: publicidade, Minha página, devolução e impostos cobrados por fora). Parcelamento, custo do Mercado Pago, frete e cancelamentos são debitados na própria venda e já estão na tarifa e no frete de cada pedido. Consumo próprio e baixas no estoque (aba Vendas → Baixas) não são vendas: não entram em "Vendas físicas" nem no custo das mercadorias vendidas. Aparecem a custo, no bloco "Baixas", depois do resultado operacional.</p></div>`;
 }
 
 /* ---------- Conciliação: o que ficou sem vínculo entre extrato, vendas, estoque e notas ---------- */
@@ -3718,7 +3719,7 @@ function modalEditarCompra(chave) {
 
 /* ---------- Baixas: consumo próprio e baixas no estoque (vencido, avariado, perdido...). Não são vendas: venda R$ 0,
    sem taxa e frete, custo mantido. Cada mês tem um registro "Consumo próprio <mês>" e "Baixa de estoque <mês>" ---------- */
-const MOTIVOS_BAIXA = ['Vencido', 'Avariado ou quebrado', 'Perdido ou extraviado', 'Amostra ou brinde', 'Diferença na contagem', 'Outro'];
+const MOTIVOS_BAIXA = ['Vencido', 'Avariado ou quebrado', 'Perdido ou extraviado', 'Amostra ou brinde', 'Doação', 'Diferença na contagem', 'Outro'];
 const selectMotivoBaixa = () => `<select id="rt-motivo">${MOTIVOS_BAIXA.map(m => `<option>${esc(m)}</option>`).join('')}</select>`;
 function registroBaixa(tipo, mes) {
   const nome = `${tipo === 'consumo' ? 'Consumo próprio' : 'Baixa de estoque'} ${nomeMes(mes)}`;
