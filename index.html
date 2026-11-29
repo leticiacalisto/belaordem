@@ -408,6 +408,17 @@ tr.sub.dr{display:table-row}
 tr.mg-baixa > td{background:#fdf2f3}
 tr.mg-meta > td{background:#f1faf4}
 tbody tr.mg-baixa:hover td{background:#fbe9eb} tbody tr.mg-meta:hover td{background:#e8f6ed}
+
+/* estilo do painel leticiacalisto.com: tudo no branco, cartões sem borda com sombra suave lilás */
+:root{--bg:#fff;--sombra:0 6px 28px rgba(90,70,140,.07)}
+body{background:#fff}
+.topbar{background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-bottom-color:var(--line-2)}
+.sidebar{border-right-color:var(--line-2)}
+.card,.table-wrap{border:0;box-shadow:var(--sombra)}
+.card:has(> .kpis), .card:has(> .hoje-grid){box-shadow:none}
+.table-wrap th{background:#fff}
+.btn-soft{background:#f6f4fb}
+.search input{background:#f6f5f9}
 </style>
 </head>
 <body>
@@ -1393,7 +1404,7 @@ function canalUnidade(u, VFm) {
   if (u.vendaFisica) { const t = tipoVF(VFm[u.vendaFisica]); return t === 'venda' ? 'fisica' : t; }
   return 'ml';
 }
-const mesVazio = () => ({ dasCaixa: 0, dasPago: 0, extEtq: 0, extImp: 0, brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
+const mesVazio = () => ({ mei: 0, dasCaixa: 0, dasPago: 0, extEtq: 0, extImp: 0, brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
 /* Alíquota do imposto estimado de um mês "AAAA-MM": o valor do próprio mês ou, se não tem, o último informado antes dele
    (config.impostoPorMes). Antes do primeiro mês informado vale o padrão (config.impostoPct, 4%). Mudar um mês não mexe nos anteriores. */
 function impostoPctMes(k) {
@@ -1415,7 +1426,7 @@ function finBase() {
     if (!d.data) continue;
     if (d.categoria === CAT_DAS) {        // DAS vence no mês seguinte: é do imposto do mês anterior
       const [a, mm] = d.data.slice(0, 7).split('-').map(Number), comp = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, '0')}`;
-      if (impostoPctMes(comp) > 0) { lin(comp).dasPago += d.valor || 0; lin(d.data.slice(0, 7)).dasCaixa += d.valor || 0; continue; }
+      lin(comp).dasPago += d.valor || 0; lin(d.data.slice(0, 7)).dasCaixa += d.valor || 0; continue;   // vai para a linha do imposto, nunca para despesas
     }
     const x = lin(d.data.slice(0, 7)), c = d.categoria || 'Sem categoria';
     x.desp[c] = (x.desp[c] || 0) + (d.valor || 0); x.despTot += d.valor || 0;
@@ -1440,7 +1451,7 @@ function finBase() {
     if (!k || mv.v >= 0 || (grp !== 'etq' && grp !== 'imp')) continue;
     const x = lin(k);
     if (grp === 'etq') { if (!DB.despesas.some(d => (d.data || '').startsWith(k) && /etiqueta/i.test(d.categoria || ''))) x.extEtq += -mv.v; continue; }
-    if (impostoPctMes(k) > 0 && /simples nacional|pgdas|\bdas\b/i.test(String(mv.t || mv.desc || mv.n || ''))) continue;
+    if (mv.c === 'das' || /simples nacional|pgdas|\bdas\b/i.test(String(mv.t || mv.desc || mv.n || ''))) continue;
     // o mês já tem contador/imposto lançado à mão: vale o lançado
     if (DB.despesas.some(d => (d.data || '').startsWith(k) && /contador|imposto|taxa|das/i.test(d.categoria || ''))) continue;
     x.extImp += -mv.v;
@@ -1454,8 +1465,10 @@ function finBase() {
     const k = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, '0')}`;
     lin(k).dasPago += -mv.v;
   }
-  // imposto estimado: só sobre as vendas do ML (vendas físicas são para a família, sem nota). MEI até 08/2026 = 0%; ME desde 09/2026 = 4%
-  for (const [k, x] of Object.entries(m)) x.imp = x.fatMl * impostoPctMes(k) / 100;
+  // imposto do mês, numa linha só: MEI (alíquota 0, até 08/2026) = DAS fixo do MEI (o pago daquela competência, se houver);
+  // ME (desde 09/2026) = 4% só sobre as vendas do ML (vendas físicas são para a família, sem nota)
+  const mei = DB.config.dasMei ?? 87.05;
+  for (const [k, x] of Object.entries(m)) { const pc = impostoPctMes(k); x.imp = pc > 0 ? x.fatMl * pc / 100 : (x.dasPago || mei); x.mei = pc > 0 ? 0 : 1; }
   return m;
 }
 function somaMeses(m, ok) {
@@ -1610,14 +1623,13 @@ function dreLinhas(ano, m) {
     ['(−) Publicidade e Minha página ML', x => x.mkt, '', 'Pago por fora ao ML (fatura).'], ['(−) Outras cobranças do ML', x => x.outrasMl, '', 'Tarifa de devolução, afiliados, diferencial de ICMS cobrados pelo ML.'],
     ...cats.map(ct => [`(−) ${ct}`, x => x.desp[ct] || 0, '', DICA_CAT[ct] || 'Despesa lançada à mão.']),
     ['(−) Etiquetas (extrato)', x => x.extEtq || 0, '', 'Do extrato do Mercado Pago importado.'], ['(−) Contador, impostos e taxas (extrato)', x => x.extImp || 0, '', 'Do extrato do Mercado Pago importado.'],
-    ['(−) Imposto estimado', x => cm(x).imp, '', 'Alíquota do mês sobre as vendas do ML (MEI até 08/2026 = 0%; ME = 4%).'],
+    ['(−) Imposto (DAS)', x => cm(x).imp, '', `MEI até 08/2026: DAS fixo do MEI (${brl(DB.config.dasMei ?? 87.05)} por mês; vale o pago no extrato quando houver). ME desde 09/2026: estimativa de 4% sobre as vendas do ML.`],
     ['(+) Outras receitas', x => x.rec, '', 'Lançadas à mão (aportes não entram no lucro).'],
     ['Resultado operacional', x => cm(x).op, 'b'],
     ['Baixas (saíram sem venda, a custo)', null, 'sec'],
     ['(−) Consumo próprio', x => x.consumo, ''], ['(−) Baixas no estoque', x => x.ajuste, '', 'Vencido, avariado, perdido, doação, diferença na contagem (aba Vendas → Baixas).'],
     ['Lucro líquido', x => cm(x).ll, 'b total'],
     ['Margem líquida', x => { const c = cm(x); return c.bruta ? c.ll / c.bruta : null; }, 'pct'],
-    ...(Object.values(m).some(x => x.dasPago) ? [['Controle do DAS', null, 'sec'], ['DAS pago (desta competência)', x => x.dasPago || 0, 'sub info', 'Guia paga no mês seguinte, do extrato ou lançada em "DAS / Simples Nacional".'], ['DAS pago − imposto estimado', x => (x.dasPago || 0) && cm(x).imp ? (x.dasPago || 0) - cm(x).imp : 0, 'sub info', 'Positivo: a guia veio maior que os 4% estimados.']] : []),
   ];
   return { keys, L, soma: somaMeses(m, k => k.startsWith(ano)) };
 }
@@ -2008,7 +2020,7 @@ function fluxoMes(m) {
     ...(x.extEtq ? [['Etiquetas (do extrato do Mercado Pago)', x.extEtq, 'Veio dos extratos importados.']] : []),
     ...(x.extImp ? [['Contador, impostos e taxas (do extrato do Mercado Pago)', x.extImp, 'Veio dos extratos importados.']] : []),
     ['Cobranças do ML pagas por fora', x.mkt + x.outrasMl, 'Publicidade, Minha página, afiliados: vem da fatura do ML, não precisa lançar.'],
-    ...(c.imp || x.dasCaixa ? [[x.dasCaixa ? 'DAS pago (lançado)' : 'Imposto estimado (4% das vendas do ML)', x.dasCaixa || c.imp, x.dasCaixa ? 'Guia do Simples lançada neste mês.' : 'Estimativa até você lançar o DAS deste mês em "DAS / Simples Nacional".']] : [])];
+    ...(c.imp || x.dasCaixa ? [[x.dasCaixa ? 'DAS pago (lançado)' : x.mei ? 'DAS do MEI (previsto)' : 'Imposto estimado (4% das vendas do ML)', x.dasCaixa || c.imp, x.dasCaixa ? 'Guia do Simples lançada neste mês.' : 'Estimativa até você lançar o DAS deste mês em "DAS / Simples Nacional".']] : [])];
   const tE = sum(ent, l => l[1]), tS = sum(sai, l => l[1]), sobrou = tE - tS;
   const linha = ([rot, v, dica]) => `<li title="${esc(dica)}"><span>${esc(rot)}<div class="hint" style="margin-top:2px">${esc(dica)}</div></span><b style="font-weight:500;white-space:nowrap">${brl(v)}</b></li>`;
   const lanc = [...DB.despesas.map(d => ({ t: 'desp', d })), ...(DB.receitas || []).map(r => ({ t: 'rec', d: r }))].filter(l => (l.d.data || '').startsWith(k)).sort((a, b) => (b.d.data || '').localeCompare(a.d.data || ''));
