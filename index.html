@@ -1537,7 +1537,7 @@ async function lerExtratoPDF(arquivo) {
   const ini = numPt((txt.match(/Saldo inicial:?\s*R\$\s*(-?[\d.]+,\d{2})/i) || [])[1] || 'NaN'), fim = numPt((txt.match(/Saldo final:?\s*R\$\s*(-?[\d.]+,\d{2})/i) || [])[1] || 'NaN');
   const per = txt.match(/De (\d{2}-\d{2}-\d{4}) a[l]? (\d{2}-\d{2}-\d{4})/i);
   // tira cabeçalhos e rodapés de página (eles caem no meio de um movimento quando a página quebra)
-  const corpo = txt.replace(/\d+\/\d+ (?=Data Descri)/g, ' ').replace(/Data Descri\S* ID da opera\S* Valor Saldo/gi, ' ').replace(/Saldo final:?\s*R\$\s*-?[\d.]+,\d{2}/gi, ' ').replace(/^.*?DETALHE DOS MOVIMENTOS/i, ' ');
+  const corpo = txt.replace(/Data de gera\S*:?\s*\d{2}-\d{2}-\d{4}/gi, ' ').replace(/\d+\/\d+ (?=Data Descri)/g, ' ').replace(/Data Descri\S* ID da opera\S* Valor Saldo/gi, ' ').replace(/Saldo final:?\s*R\$\s*-?[\d.]+,\d{2}/gi, ' ').replace(/^.*?DETALHE DOS MOVIMENTOS/i, ' ');
   const re = /(.*?)(\d{2}-\d{2}-\d{4}) (.*?) (\d{6,}) R\$ ?(-?[\d.]+,\d{2}) R\$ ?(-?[\d.]+,\d{2})/g, movs = [];
   let m; while ((m = re.exec(corpo))) { const [, pre, d, desc, id, v, saldo] = m; const pr = pre.trim().length > 60 || /gera[cç][aã]o|d[uú]vida|ouvidoria|mercadopago\.com/i.test(pre) ? '' : pre.trim(); movs.push({ d: d.split('-').reverse().join('-'), desc: `${pr} ${desc}`.trim().replace(/\s+/g, ' '), i: id, v: numPt(v), saldo: numPt(saldo) }); }
   return { movs, saldoIni: ini, saldoFim: fim, de: per ? per[1].split('-').reverse().join('-') : movs[0]?.d, ate: per ? per[2].split('-').reverse().join('-') : movs[movs.length - 1]?.d };
@@ -1630,6 +1630,7 @@ async function importarExtratoMP(arquivo) {
       const sv = statsVF();
       for (const x of MODAL.novos) {
         if (x.c === 'fis' && x.vfId) { const v = DB.vendasFisicas.find(y => y.id === x.vfId); if (v) { v.pago = Math.round(((v.pago || 0) + x.v) * 100) / 100; v.pagamentos = [...(v.pagamentos || []), { d: x.d, v: x.v, m: x.i || 'Pix' }]; } }
+        if (x.c === 'nf' && x.k) (DB.pagamentosCompra = DB.pagamentosCompra || []).push({ a: x.a ? 1 : 0, d: x.d, m: x.i, v: -x.v, nf: String(x.k) });
         delete x.vfId; delete x.nfChave;
         e.movs.push(x);
       }
