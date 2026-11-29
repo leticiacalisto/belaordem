@@ -130,6 +130,7 @@ h1{font-size:23px;font-weight:500;letter-spacing:-.01em;margin:0}
 .stack{display:flex;flex-direction:column;gap:22px}
 .block{margin-bottom:36px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr)}
+.kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .kpi{padding:18px 22px;border-left:1px solid var(--line-2)}
 .kpi:first-child{border-left:0}
 .kpi-l{font-size:12px;color:var(--muted)}
@@ -291,7 +292,7 @@ td.empty-cell{padding:40px;text-align:center;color:var(--faint);white-space:norm
 
 @media (max-width:1200px){
   .grid-home,.grid-side{grid-template-columns:1fr}
-  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpis,.kpis.k5{grid-template-columns:repeat(2,1fr)}
   .kpi:nth-child(3){border-left:0}
   .kpi:nth-child(n+3){border-top:1px solid var(--line-2)}
 }
@@ -1152,7 +1153,7 @@ function vVendas() {
   const fat = sum(itens, i => i.venda), luc = sum(itens, lucro);
   const comBrutas = U.canal !== 'fisica' && !!ML.pedidos?.length;
   const BR = comBrutas ? brutasML(U.periodo, q) : {}, brT = Object.values(BR).reduce((t, x) => ({ un: t.un + x.un, v: t.v + x.v }), { un: 0, v: 0 });
-  const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis">
+  const kpis = `<div class="card block" style="margin-bottom:22px"><div class="kpis${comBrutas ? ' k5' : ''}">
     ${comBrutas ? `<div class="kpi" title="Como no painel do Mercado Livre: inclui vendas canceladas e devolvidas depois do pagamento"><div class="kpi-l">Vendas brutas ML</div><div class="kpi-v">${brl(brT.v)}</div><div class="kpi-s">${plural(brT.un, 'unidade', 'unidades')} · com canceladas e devoluções</div></div>` : ''}
     <div class="kpi"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(fat)}</div><div class="kpi-s">${plural(itens.length, 'unidade', 'unidades')}</div></div>
     <div class="kpi"><div class="kpi-l">Lucro</div><div class="kpi-v">${brl(luc)}</div><div class="kpi-s">margem ${pct(fat ? luc / fat : null)}</div></div>
@@ -1248,7 +1249,7 @@ function canalUnidade(u, VFm) {
   if (u.vendaFisica) { const t = tipoVF(VFm[u.vendaFisica]); return t === 'venda' ? 'fisica' : t; }
   return 'ml';
 }
-const mesVazio = () => ({ brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
+const mesVazio = () => ({ extEtq: 0, extImp: 0, brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
 /* Alíquota do imposto estimado de um mês "AAAA-MM": o valor do próprio mês ou, se não tem, o último informado antes dele
    (config.impostoPorMes). Antes do primeiro mês informado vale o padrão (config.impostoPct, 4%). Mudar um mês não mexe nos anteriores. */
 function impostoPctMes(k) {
@@ -1283,7 +1284,16 @@ function finBase() {
   }
   for (const r of DB.receitas || []) { if (!r.data) continue; const x = lin(r.data.slice(0, 7)); x.recCaixa += r.valor || 0; if (receitaNoLucro(r)) x.rec += r.valor || 0; }
   for (const [k, b] of Object.entries(brutasML(null, ''))) lin(k).brutaMl = b.v;   // como no painel do ML (com canceladas e devoluções)
-  for (const [k, x] of Object.entries(m)) x.imp = (x.fatMl + x.fatFis) * impostoPctMes(k) / 100;   // imposto estimado, mês a mês
+  // despesas que só aparecem no extrato do Mercado Pago: etiquetas impressas e outros impostos/taxas (contador incluído).
+  // Etiquetas: se o mês já tem despesa lançada na categoria "Etiquetas ML", vale a lançada (não soma duas vezes).
+  const cx = caixaPorMes() || {};
+  for (const [k, g] of Object.entries(cx)) {
+    const x = lin(k), jaEtq = DB.despesas.some(d => (d.data || '').startsWith(k) && /etiqueta/i.test(d.categoria || ''));
+    if (!jaEtq) x.extEtq = -Math.min(0, g.g.etq || 0);
+    x.extImp = -Math.min(0, g.g.imp || 0);
+  }
+  // imposto estimado: só sobre as vendas do ML (vendas físicas são para a família, sem nota). MEI até 08/2026 = 0%; ME desde 09/2026 = 4%
+  for (const [k, x] of Object.entries(m)) x.imp = x.fatMl * impostoPctMes(k) / 100;
   return m;
 }
 function somaMeses(m, ok) {
@@ -1296,7 +1306,7 @@ function somaMeses(m, ok) {
 }
 function contasMes(x) {
   const bruta = x.fatMl + x.fatFis, liq = bruta - x.taxas - x.fretes, lb = liq - x.cmv;
-  const despOp = x.despTot + x.mkt + x.outrasMl, imp = x.imp || 0;
+  const despOp = x.despTot + x.mkt + x.outrasMl + (x.extEtq || 0) + (x.extImp || 0), imp = x.imp || 0;
   const op = lb - despOp - imp + x.rec, perdas = x.consumo + x.ajuste, ll = op - perdas;
   return { bruta, liq, lb, despOp, imp, op, perdas, ll };
 }
@@ -1338,7 +1348,7 @@ function vFinanceiro() {
   const sv = statsVF();
   const pend = DB.vendasFisicas.filter(v => tipoVF(v) === 'venda').map(v => ({ v, pend: (sv[v.id]?.venda || 0) - (v.pago || 0) })).filter(r => r.pend > 0.005).sort((a, b) => (a.v.data || '').localeCompare(b.v.data || ''));
   const aReceber = sum(pend, r => r.pend), estoqueCusto = sum(DB.estoque.filter(u => u.status === 'avenda'), u => u.custo);
-  const entradas = x.fatMl - x.taxas - x.fretes + x.recebidoFis + x.recCaixa, saidas = x.compras + x.despTot + x.mkt + x.outrasMl + c.imp;
+  const entradas = x.fatMl - x.taxas - x.fretes + x.recebidoFis + x.recCaixa, saidas = x.compras + x.despTot + x.mkt + x.outrasMl + (x.extEtq || 0) + (x.extImp || 0) + c.imp;
   const serieF = mesesRecentes(12).map(k => ({ k, v: m[k] ? contasMes(m[k]).bruta : 0 })), serieL = mesesRecentes(12).map(k => ({ k, v: m[k] ? contasMes(m[k]).ll : 0 }));
   const pp = lucroPorProduto(U.periodo), P = mapaProdutos();
   const top = Object.entries(pp).filter(([, v]) => v.un).sort((a, b) => b[1].lucro - a[1].lucro).slice(0, 6), maxL = Math.max(1, ...top.map(([, v]) => Math.abs(v.lucro)));
@@ -1431,9 +1441,10 @@ function dreLinhas(ano, m) {
     ['(−) Custo das mercadorias vendidas', x => x.cmv],
     ['Lucro bruto', x => cm(x).lb, 'b'],
     ['(−) Publicidade e Minha página do ML (pago por fora)', x => x.mkt], ['(−) Outras cobranças pagas por fora ao ML (devolução, impostos)', x => x.outrasMl],
+    ['(−) Etiquetas impressas (extrato do Mercado Pago)', x => x.extEtq || 0], ['(−) Outros impostos e taxas, contador (extrato do Mercado Pago)', x => x.extImp || 0],
     ['(+) Outras receitas (lançadas à mão)', x => x.rec],
     ...cats.map(ct => [`(−) Despesas: ${ct}`, x => x.desp[ct] || 0, 'sub']),
-    ...(DB.config.impostoPct || Object.keys(DB.config.impostoPorMes || {}).length ? [['(−) Impostos estimados', x => cm(x).imp]] : []),
+    ...(DB.config.impostoPct || Object.keys(DB.config.impostoPorMes || {}).length ? [['(−) Impostos estimados (sobre as vendas do ML)', x => cm(x).imp]] : []),
     ['Resultado operacional', x => cm(x).op, 'b'],
     ['(−) Consumo próprio (a custo)', x => x.consumo], ['(−) Perdas e ajustes de estoque (a custo)', x => x.ajuste],
     ['Lucro líquido', x => cm(x).ll, 'b total'],
@@ -1761,7 +1772,7 @@ function fluxoMensal(m) {
   const keys = Object.keys(m).filter(k => k.startsWith(U.ano)).sort();
   let acum = 0;
   const linhas = keys.map(k => {
-    const x = m[k], c = contasMes(x), ml = x.fatMl - x.taxas - x.fretes, ent = ml + x.recebidoFis + x.recCaixa, sai = x.compras + x.despTot + x.mkt + x.outrasMl + c.imp;
+    const x = m[k], c = contasMes(x), ml = x.fatMl - x.taxas - x.fretes, ent = ml + x.recebidoFis + x.recCaixa, sai = x.compras + x.despTot + x.mkt + x.outrasMl + (x.extEtq || 0) + (x.extImp || 0) + c.imp;
     acum += ent - sai; return { k, x, ml, ent, sai, saldo: ent - sai, acum, imp: c.imp };
   });
   const T = linhas.reduce((t, l) => ({ ml: t.ml + l.ml, fis: t.fis + l.x.recebidoFis, rec: t.rec + l.x.recCaixa, ent: t.ent + l.ent, comp: t.comp + l.x.compras, desp: t.desp + l.x.despTot, ml2: t.ml2 + l.x.mkt + l.x.outrasMl, imp: t.imp + l.imp, sai: t.sai + l.sai, saldo: t.saldo + l.saldo }), { ml: 0, fis: 0, rec: 0, ent: 0, comp: 0, desp: 0, ml2: 0, imp: 0, sai: 0, saldo: 0 });
