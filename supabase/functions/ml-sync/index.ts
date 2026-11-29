@@ -103,8 +103,8 @@ async function adsSync(desde: string, ate: string) {
   const adv = aj?.advertisers?.[0];
   if (!a.ok || !adv) throw new Error(`Product Ads: ${a.status} ${aj?.message ?? "conta sem anunciante"}`);
   let total = 0;
-  const fimTotal = new Date(ate + "T00:00:00Z").getTime();
-  for (let ini = new Date(desde + "T00:00:00Z").getTime(); ini <= fimTotal;) {
+  const fimTotal = new Date(ate + "T00:00:00Z").getTime(), limite90 = Date.now() - 88 * 86_400_000;   // o ML só devolve os últimos 90 dias
+  for (let ini = Math.max(new Date(desde + "T00:00:00Z").getTime(), new Date(new Date(limite90).toISOString().slice(0, 10) + "T00:00:00Z").getTime()); ini <= fimTotal;) {
     const fim = Math.min(ini + 59 * 86_400_000, fimTotal);
     const d1 = new Date(ini).toISOString().slice(0, 10), d2 = new Date(fim).toISOString().slice(0, 10);
     const u = `https://api.mercadolibre.com/advertising/${adv.site_id}/advertisers/${adv.advertiser_id}/product_ads/campaigns/search?date_from=${d1}&date_to=${d2}&metrics=clicks,prints,cost,cpc,acos,total_amount,units_quantity,direct_amount,indirect_amount&aggregation_type=DAILY`;
@@ -119,7 +119,44 @@ async function adsSync(desde: string, ate: string) {
     total += rows.length;
     ini = fim + 86_400_000;
   }
+  await adsItens(token, adv);
   return total;
+}
+// Publicidade por anúncio e por campanha, mês a mês (só a parte dentro dos últimos 90 dias)
+// deno-lint-ignore no-explicit-any
+async function adsItens(token: string, adv: any) {
+  const h = { Authorization: `Bearer ${token}`, "api-version": "2" };
+  const hoje = new Date(), lim = new Date(Date.now() - 88 * 86_400_000);
+  const base = `https://api.mercadolibre.com/advertising/${adv.site_id}/advertisers/${adv.advertiser_id}/product_ads`;
+  const m = "clicks,prints,cost,total_amount,units_quantity";
+  for (let k = 0; k < 4; k++) {
+    const ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - k, 1)), fimM = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - k + 1, 0));
+    if (fimM < lim) break;
+    const d1 = (ini < lim ? lim : ini).toISOString().slice(0, 10), d2 = (fimM > hoje ? hoje : fimM).toISOString().slice(0, 10), mes = ini.toISOString().slice(0, 7);
+    // deno-lint-ignore no-explicit-any
+    const itens: any[] = [];
+    for (let off = 0; off < 2000; off += 50) {
+      const r = await fetch(`${base}/ads/search?date_from=${d1}&date_to=${d2}&metrics=${m}&limit=50&offset=${off}`, { headers: h });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`Product Ads anúncios ${mes}: ${r.status} ${j?.cause?.[0]?.description ?? j?.message ?? ""}`);
+      for (const x of j.results ?? []) {
+        const mt = x.metrics ?? {};
+        if (!(mt.cost > 0 || mt.total_amount > 0 || mt.clicks > 0)) continue;
+        itens.push({ mes, item_id: x.item_id, campanha: x.campaign_id ?? null, titulo: x.title ?? null, custo: mt.cost ?? 0, cliques: mt.clicks ?? 0, impressoes: mt.prints ?? 0, vendas: mt.total_amount ?? 0, unidades: mt.units_quantity ?? 0, desde: d1, ate: d2, atualizado: new Date().toISOString() });
+      }
+      if ((j.results ?? []).length < 50) break;
+    }
+    await db.from("ml_ads_item").delete().eq("mes", mes);
+    if (itens.length) { const { error } = await db.from("ml_ads_item").upsert(itens); if (error) throw error; }
+    const rc = await fetch(`${base}/campaigns/search?date_from=${d1}&date_to=${d2}&metrics=${m}&limit=50`, { headers: h });
+    const jc = await rc.json().catch(() => ({}));
+    if (rc.ok) {
+      // deno-lint-ignore no-explicit-any
+      const camp = (jc.results ?? []).map((x: any) => ({ mes, campanha: x.id, nome: x.name ?? null, status: x.status ?? null, custo: x.metrics?.cost ?? 0, cliques: x.metrics?.clicks ?? 0, impressoes: x.metrics?.prints ?? 0, vendas: x.metrics?.total_amount ?? 0, unidades: x.metrics?.units_quantity ?? 0, atualizado: new Date().toISOString() }));
+      await db.from("ml_ads_campanha").delete().eq("mes", mes);
+      if (camp.length) await db.from("ml_ads_campanha").upsert(camp);
+    }
+  }
 }
 
 // ---- Cobranças do ML (faturamento): tarifa de venda, envio, parcelamento, Mercado Pago, Product Ads, Minha página, devoluções...
@@ -345,7 +382,9 @@ async function anuncios() {
   // deno-lint-ignore no-explicit-any
   const itens: any[] = [];
   for (let i = 0; i < ids.length; i += 20) {
-    const r = await fetch(`https://api.mercadolibre.com/items?ids=${ids.slice(i, i + 20).join(",")}&attributes=id,title,price,available_quantity,sold_quantity,listing_type_id,category_id,status,seller_custom_field,attributes,shipping,variations`, { headers: h });
+    const url = `https://api.mercadolibre.com/items?ids=${ids.slice(i, i + 20).join(",")}&attributes=id,title,price,available_quantity,sold_quantity,listing_type_id,category_id,status,seller_custom_field,attributes,shipping,variations,catalog_product_id`;
+    let r = await fetch(url, { headers: h });
+    for (let t = 0; !r.ok && t < 3; t++) { await new Promise((ok) => setTimeout(ok, 2000 * (t + 1))); r = await fetch(url, { headers: h }); }   // o ML às vezes recusa (403/429) por alguns segundos
     const j = await r.json();
     if (!r.ok) throw new Error(`ML itens: ${r.status}`);
     for (const x of j) if (x.code === 200 && x.body) itens.push(x.body);
@@ -355,21 +394,53 @@ async function anuncios() {
   const linhas: any[] = [];
   for (let i = 0; i < itens.length; i += 5) {
     await Promise.all(itens.slice(i, i + 5).map(async (it) => {
-      let taxaValor: number | null = null;
+      let taxaValor: number | null = null, promo: number | null = null, promoFim: string | null = null;
+      try {   // preço de promoção vigente (o que o comprador paga agora)
+        const r = await fetch(`https://api.mercadolibre.com/items/${it.id}/sale_price?context=channel_marketplace`, { headers: h });
+        if (r.ok) {
+          const j = await r.json();
+          if (j?.amount && Number(j.amount) < Number(it.price) - 0.004) {
+            promo = Number(j.amount);
+            const pr = await fetch(`https://api.mercadolibre.com/items/${it.id}/prices`, { headers: h }).then((x) => x.ok ? x.json() : null).catch(() => null);
+            promoFim = (pr?.prices ?? []).find((x: { id: string }) => String(x.id) === String(j.price_id))?.conditions?.end_time ?? null;
+          }
+        }
+      } catch (_) { /* sem promoção */ }
+      const precoVale = promo ?? it.price;
       try {
-        const r = await fetch(`https://api.mercadolibre.com/sites/MLB/listing_prices?price=${it.price}&listing_type_id=${it.listing_type_id}&category_id=${it.category_id}`, { headers: h });
+        const r = await fetch(`https://api.mercadolibre.com/sites/MLB/listing_prices?price=${precoVale}&listing_type_id=${it.listing_type_id}&category_id=${it.category_id}`, { headers: h });
         if (r.ok) { const j = await r.json(); taxaValor = Number((Array.isArray(j) ? j[0] : j)?.sale_fee_amount ?? NaN); if (Number.isNaN(taxaValor)) taxaValor = null; }
       } catch (_) { /* segue sem taxa */ }
+      let freteCusto: number | null = null;
+      try {
+        const r = await fetch(`https://api.mercadolibre.com/users/${userId}/shipping_options/free?item_id=${it.id}`, { headers: h });
+        if (r.ok) { const j = await r.json(); const v = Number(j?.coverage?.all_country?.list_cost ?? NaN); if (!Number.isNaN(v)) freteCusto = v; }
+      } catch (_) { /* segue sem frete */ }
       const sku = it.seller_custom_field ?? (it.attributes ?? []).find((a: { id: string }) => a.id === "SELLER_SKU")?.value_name ?? null;
       linhas.push({
         item_id: it.id, titulo: it.title, sku, preco: it.price, tipo: it.listing_type_id, categoria: it.category_id,
-        taxa_valor: taxaValor, taxa_pct: taxaValor != null && it.price ? taxaValor / it.price : null,
-        frete_gratis: it.shipping?.free_shipping ?? null, logistica: it.shipping?.logistic_type ?? null,
+        taxa_valor: taxaValor, taxa_pct: taxaValor != null && precoVale ? taxaValor / precoVale : null, preco_promo: promo, promo_fim: promoFim,
+        gtin: (it.attributes ?? []).find((a: { id: string }) => a.id === "GTIN")?.value_name ?? null, catalogo: it.catalog_product_id ?? null,
+        frete_custo: freteCusto, frete_gratis: it.shipping?.free_shipping ?? null, logistica: it.shipping?.logistic_type ?? null,
         qtd: it.available_quantity ?? null, vendidos: it.sold_quantity ?? null, status: it.status,
         tem_variacoes: (it.variations ?? []).length > 0, atualizado: new Date().toISOString(),
       });
     }));
   }
+  // código de barras do produto de catálogo (anúncio de catálogo quase nunca traz o GTIN no próprio anúncio)
+  const cats = [...new Set(linhas.filter((l) => !l.gtin && l.catalogo).map((l) => l.catalogo))], gtinCat: Record<string, string> = {};
+  for (let i = 0; i < cats.length; i += 5) {
+    await Promise.all(cats.slice(i, i + 5).map(async (c) => {
+      try {
+        const r = await fetch(`https://api.mercadolibre.com/products/${c}`, { headers: h });
+        if (!r.ok) return;
+        const j = await r.json();
+        const g = (j.attributes ?? []).find((a: { id: string }) => a.id === "GTIN")?.values?.[0]?.name ?? (j.attributes ?? []).find((a: { id: string }) => a.id === "GTIN")?.value_name;
+        if (g) gtinCat[c] = String(g).split(",")[0].trim();
+      } catch (_) { /* sem GTIN */ }
+    }));
+  }
+  for (const l of linhas) if (!l.gtin && l.catalogo && gtinCat[l.catalogo]) l.gtin = gtinCat[l.catalogo];
   for (let i = 0; i < linhas.length; i += 100) {
     const { error } = await db.from("ml_anuncios").upsert(linhas.slice(i, i + 100));
     if (error) throw error;
@@ -424,14 +495,21 @@ async function precoMl(itemId: string, preco: number) {
     const f = await fetch(`https://api.mercadolibre.com/sites/MLB/listing_prices?price=${novo}&listing_type_id=${row?.tipo ?? j.listing_type_id}&category_id=${row?.categoria ?? j.category_id}`, { headers: { Authorization: `Bearer ${token}` } });
     if (f.ok) { const fj = await f.json(); const v = Number((Array.isArray(fj) ? fj[0] : fj)?.sale_fee_amount ?? NaN); if (!Number.isNaN(v)) taxaValor = v; }
   } catch (_) { /* mantém a taxa anterior */ }
-  const upd = { preco: novo, taxa_valor: taxaValor, taxa_pct: taxaValor != null && novo ? taxaValor / novo : null, atualizado: new Date().toISOString() };
+  let freteCusto: number | null = row?.frete_custo ?? null;
+  try {
+    const { userId } = await getAccess();
+    await new Promise((ok) => setTimeout(ok, 1500));   // o ML leva um instante para refletir o preço novo no frete
+    const f2 = await fetch(`https://api.mercadolibre.com/users/${userId}/shipping_options/free?item_id=${itemId}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (f2.ok) { const v = Number((await f2.json())?.coverage?.all_country?.list_cost ?? NaN); if (!Number.isNaN(v)) freteCusto = v; }
+  } catch (_) { /* mantém o frete anterior */ }
+  const upd = { preco: novo, taxa_valor: taxaValor, taxa_pct: taxaValor != null && novo ? taxaValor / novo : null, frete_custo: freteCusto, atualizado: new Date().toISOString() };
   await db.from("ml_anuncios").update(upd).eq("item_id", itemId);
   return { item_id: itemId, ...upd };
 }
 
 // ---------- Criar anúncio pelo catálogo do ML (a partir do EAN do produto) ----------
-async function mlGet(url: string, token: string) {
-  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+async function mlGet(url: string, token: string, extra: Record<string, string> = {}) {
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}`, ...extra } });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, j };
 }
@@ -529,6 +607,13 @@ async function agendado() {
     if (u?.[0]?.atualizado && Date.now() - Date.parse(u[0].atualizado) < 3 * 3_600_000) return "em dia";
     return await anuncios();
   });
+  await passo("publicidade", async () => {
+    const { data: k } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_ads").maybeSingle();
+    if (k?.valor && Date.now() - Date.parse(k.valor) < 6 * 3_600_000) return "em dia";
+    const n = await adsSync(new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10));
+    await db.from("bo_kv").upsert({ chave: "ultimo_ads", valor: new Date().toISOString() });
+    return n;
+  });
   await passo("avisos", async () => {
     const p = await pendenciasMl();
     const { data: ant } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_pend").maybeSingle();
@@ -588,7 +673,9 @@ async function atender(req: Request): Promise<Response> {
       if (e1) throw e1;
       const { data: cob, error: e2 } = await db.rpc("bo_cobrancas_resumo");
       if (e2) throw e2;
-      return json({ ads, cobrancas: cob });
+      const { data: adsItem } = await db.from("ml_ads_item").select("*");
+      const { data: adsCamp } = await db.from("ml_ads_campanha").select("*");
+      return json({ ads, cobrancas: cob, adsItem: adsItem ?? [], adsCamp: adsCamp ?? [] });
     }
     if (action === "ads_teste") return json(await adsTeste());
     if (action === "pagamentos_mp") return json(await pagamentosMP((body.ids ?? []).map(String)));
@@ -609,6 +696,7 @@ async function atender(req: Request): Promise<Response> {
       if (error) throw error;
       return json({ anuncios: data });
     }
+    if (action === "ml_get") { const { token, userId } = await getAccess(); const u = String(body.url ?? "").replace("{uid}", String(userId)); if (!u.startsWith("/")) throw new Error("url inválida"); return json(await mlGet("https://api.mercadolibre.com" + u, token, body.headers ?? {})); }
     if (action === "estoque_ml") return json(await estoqueMl(Array.isArray(body.itens) ? body.itens : []));
     // só os pedidos atualizados desde "desde" (com 3 min de folga para gravações em andamento); sem "desde", todos, em páginas
     if (action === "list_desde") {

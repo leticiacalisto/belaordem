@@ -2242,11 +2242,21 @@ function cardLembrete() {
    ML -> site (automático): preço, taxa vigente e frete recente dos anúncios atualizam as unidades À VENDA.
    Site -> ML (com confirmação): a quantidade à venda de cada produto vira o estoque do anúncio. */
 const ANUNCIOS_HORAS = 3;
+/* com promoção ativa, o preço que vale (vendas, taxa, margem) é o da promoção; o preço normal fica em preco_regular */
+const precoAnuncioHtml = a => a.preco_promo != null ? `<span title="Promoção${a.promo_fim ? ' até ' + fdata(a.promo_fim.slice(0, 10)) : ''} · preço normal ${brl(a.preco_regular)}">${brl(a.preco)} <span class="sim-tag" style="background:#fdeaf1;color:#b4245a">promo</span></span>` : brl(a.preco);
+function prepararAnuncios(lista) {
+  const agora = new Date().toISOString();
+  for (const a of lista) {
+    a.preco_regular = Number(a.preco);
+    if (a.preco_promo != null && (!a.promo_fim || a.promo_fim > agora)) a.preco = Number(a.preco_promo); else a.preco_promo = null;
+  }
+  return lista;
+}
 async function mlCarregarAnuncios(forcar = false) {
-  let r = await mlChamar('anuncios_list'); ML.anuncios = r.anuncios || [];
+  let r = await mlChamar('anuncios_list'); ML.anuncios = prepararAnuncios(r.anuncios || []);
   const ult = ML.anuncios.reduce((m, a) => (a.atualizado > m ? a.atualizado : m), '');
   if (forcar || !ult || Date.now() - Date.parse(ult) > ANUNCIOS_HORAS * 36e5) {
-    await mlChamar('anuncios'); r = await mlChamar('anuncios_list'); ML.anuncios = r.anuncios || [];
+    await mlChamar('anuncios'); r = await mlChamar('anuncios_list'); ML.anuncios = prepararAnuncios(r.anuncios || []);
   }
   return ML.anuncios;
 }
@@ -2256,7 +2266,22 @@ function mapaAnuncios() {
   for (const a of ML.anuncios || []) { if (a.status !== 'active' && a.status !== 'paused') continue; const p = anuncioProduto(a); if (p) (m[p.id] = m[p.id] || []).push(a); }
   return m;
 }
-const anuncioProduto = a => candidatosMl({ item_id: a.item_id, title: a.titulo, sku: a.sku })[0] || null;
+/* produto do anúncio: vínculo manual → SKU → código de barras (GTIN) → outro anúncio do mesmo produto de catálogo do ML já ligado */
+function anuncioProdutoBase(a) {
+  const c = candidatosMl({ item_id: a.item_id, title: a.titulo, sku: a.sku })[0]; if (c) return c;
+  const g = skuNum(a.gtin);
+  if (g) { const p = DB.produtos.find(p => skuNum(p.ean) === g || (p.eanAlt || []).some(x => skuNum(x) === g)); if (p) return p; }
+  return null;
+}
+const kitDoTitulo = t => norm(t || '').match(/kit\s*(\d+)/)?.[1] || '';
+function anuncioProduto(a) {
+  const p = anuncioProdutoBase(a); if (p || !a.catalogo) return p || null;
+  for (const b of ML.anuncios || []) {
+    if (b === a || b.catalogo !== a.catalogo || kitDoTitulo(b.titulo) !== kitDoTitulo(a.titulo)) continue;
+    const q = anuncioProdutoBase(b); if (q) return q;
+  }
+  return null;
+}
 /* o que o ML diz para o produto: o anúncio ativo com pedido mais recente (preço, taxa e frete recente) */
 /* estoque que cada anúncio deve mostrar: o do site. Anúncios ligados do mesmo produto usam o mesmo estoque, então todos mostram o mesmo número */
 function cotaAnuncio(a) {
@@ -2273,6 +2298,7 @@ const irmaosAnuncio = a => { const p = anuncioProduto(a); if (!p) return [a]; co
    (abaixo de R$ 79 o comprador paga o envio e o vendedor só um custo menor), então pedidos de quando o preço era outro não valem:
    1º) pedidos no preço atual; 2º) se ainda não vendeu nesse preço, os pedidos dos últimos 30 dias; 3º) os 15 últimos; depois, o das unidades em estoque */
 function freteEstimado(a, p) {
+  if (a.frete_custo != null) return { v: Math.round(Number(a.frete_custo) * 100) / 100, origem: 'custo de envio que o ML informa para este anúncio' };
   const ids = new Set(irmaosAnuncio(a).map(x => x.item_id)), dia = 864e5, lim = new Date(Date.now() - 90 * dia).toISOString(),
     lim30 = new Date(Date.now() - 30 * dia).toISOString(), preco = Number(a.preco), v = [];
   for (const o of ML.pedidos || []) {
@@ -2409,7 +2435,7 @@ function cardAnuncios() {
   const tabela = !ML.anuncios ? '<p class="hint" style="margin-top:12px">Aperte "Atualizar anúncios do ML" para carregar os anúncios (também carregam sozinhos ao abrir o site).</p>'
     : `<div class="table-wrap livre" style="margin-top:14px;max-height:520px;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Anúncio</th><th>Produto</th><th>Situação</th><th class="num">Preço ML</th><th class="num">Taxa</th><th class="num">Custo</th><th class="num">Margem est.</th><th class="num">Estoque ML</th><th class="num">Estoque site</th><th></th></tr></thead><tbody>
       ${linhas.length ? linhas.map(l => { const a = l.a, mexe = a.status === 'active' || a.status === 'paused', ativo = a.status === 'active';
-        return `<tr class="clic" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}"><td class="num muted">${l.p?.sku ?? '—'}</td><td>${esc((a.titulo || '').slice(0, 54))}</td><td>${l.p ? esc(l.p.nome.slice(0, 28)) : '<span class="chip c-orange">sem vínculo</span>'}</td><td>${chipSt(a.status)}</td><td class="num">${brl(a.preco)}</td><td class="num">${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</td><td class="num">${l.mg ? brl(l.mg.custo) : '—'}</td><td class="num ${l.mg && l.mg.lucro < 0 ? 'neg' : ''}" title="${l.mg ? 'Lucro estimado por unidade: ' + brl(l.mg.lucro) : ''}">${l.mg ? pct(l.mg.margem) : '—'}</td><td class="num">${a.qtd ?? '—'}</td><td class="num ${diverge(l) ? 'neg' : ''}" title="${l.c && l.c.n > 1 ? 'Estoque compartilhado: os ' + l.c.n + ' anúncios ligados puxam do mesmo estoque' : ''}">${l.c ? l.site : '—'}</td>
+        return `<tr class="clic" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}"><td class="num muted">${l.p?.sku ?? '—'}</td><td>${esc((a.titulo || '').slice(0, 54))}</td><td>${l.p ? esc(l.p.nome.slice(0, 28)) : '<span class="chip c-orange">sem vínculo</span>'}</td><td>${chipSt(a.status)}</td><td class="num">${precoAnuncioHtml(a)}</td><td class="num">${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</td><td class="num">${l.mg ? brl(l.mg.custo) : '—'}</td><td class="num ${l.mg && l.mg.lucro < 0 ? 'neg' : ''}" title="${l.mg ? 'Lucro estimado por unidade: ' + brl(l.mg.lucro) : ''}">${l.mg ? pct(l.mg.margem) : '—'}</td><td class="num">${a.qtd ?? '—'}</td><td class="num ${diverge(l) ? 'neg' : ''}" title="${l.c && l.c.n > 1 ? 'Estoque compartilhado: os ' + l.c.n + ' anúncios ligados puxam do mesmo estoque' : ''}">${l.c ? l.site : '—'}</td>
         <td style="white-space:nowrap">${mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlAnuncioStatus" data-item="${esc(a.item_id)}" data-to="${ativo ? 'paused' : 'active'}" title="${ativo ? 'Pausar' : 'Ativar'}${l.c && l.c.n > 1 ? ' os anúncios ligados deste produto' : ' anúncio'}" aria-label="${ativo ? 'Pausar anúncio' : 'Ativar anúncio'}" ${off}>${ic(ativo ? 'pause' : 'play', 18)}</button> ` : ''}${l.p && mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarUm" data-item="${esc(a.item_id)}" title="Enviar estoque ao ML" aria-label="Enviar estoque ao ML" ${off}>${ic('box', 18)}</button> <button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarValor" data-item="${esc(a.item_id)}" title="Enviar valor de venda ao ML" aria-label="Enviar valor de venda ao ML" ${off}>${ic('cash', 18)}</button>` : ''}</td></tr>`; }).join('') : vazioLinha(11, 'Nenhum anúncio neste filtro.')}
       </tbody></table></div><p class="hint" style="margin-top:6px">${plural(cont.ativos, 'anúncio ativo', 'anúncios ativos')} e ${cont.pausados} pausado(s). Clique numa linha para ver os detalhes. Preço, taxa e frete dos ativos vêm do ML e atualizam as unidades à venda sozinhos. Estoque, valor e ativar/pausar só mudam no ML quando você confirma. Anúncios ligados do mesmo produto usam o mesmo estoque: o ML mostra o mesmo número nos dois.</p>`;
   return `<div class="card side-card" style="grid-column:1/-1"><div class="side-head"><h2>Anúncios do ML e estoque</h2></div>
@@ -2431,7 +2457,7 @@ function modalAnuncio(itemId) {
   const corpo = `<div class="info">${esc(a.titulo)}</div>${blocoGrupo}
     <div class="stat-row">
       <div class="stat"><span>Situação</span><b>${ativo ? 'Ativo' : a.status === 'paused' ? 'Inativo' : esc(a.status || '—')}</b></div>
-      <div class="stat"><span>Preço ML</span><b>${brl(a.preco)}</b></div>
+      <div class="stat"><span>Preço ML</span><b>${precoAnuncioHtml(a)}</b></div>
       <div class="stat"><span>Taxa</span><b>${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</b></div>
       <div class="stat"><span title="${fe ? esc(fe.origem) : ''}">Frete (${fe ? esc(fe.origem) : '—'})</span><b>${fe && fe.origem !== 'sem dados' ? brl(fe.v) : '—'}</b></div>
       <div class="stat"><span>Estoque no ML</span><b>${a.qtd ?? '—'}</b></div>
@@ -2481,7 +2507,7 @@ function modalEnviarValorML(itemId) {
   abrirModal({
     titulo: 'Enviar valor de venda ao ML', largura: 540,
     corpo: `<div class="info">${esc(a.titulo)}</div>${grupo.length > 1 ? `<div class="info" style="margin-bottom:12px"><b>${grupo.length} anúncios ligados:</b> o novo valor vale para todos.<br>${grupo.map(x => `${esc((x.titulo || '').slice(0, 56))} · hoje ${brl(x.preco)}`).join('<br>')}</div>` : ''}
-      <div class="form-grid">${campo('pv-preco', 'Novo valor de venda (R$)', inputNum('pv-preco', a.preco))}<div class="f"><span class="hint" style="display:block;margin-top:26px">Hoje no ML: <b>${brl(a.preco)}</b></span></div></div>
+      <div class="form-grid">${campo('pv-preco', 'Novo valor de venda (R$)', inputNum('pv-preco', a.preco_regular ?? a.preco))}<div class="f"><span class="hint" style="display:block;margin-top:26px">Hoje no ML: <b>${brl(a.preco_regular ?? a.preco)}</b>${a.preco_promo != null ? ` · em promoção por <b>${brl(a.preco_promo)}</b>${a.promo_fim ? ' até ' + fdata(a.promo_fim.slice(0, 10)) : ''} (a promoção é do ML e continua valendo)` : ''}</span></div></div>
       <p class="hint" style="margin:0">Atualiza o preço no Mercado Livre e, ${p ? `nas <b>${n}</b> unidades à venda de <b>${esc(p.nome)}</b>` : 'quando o anúncio estiver vinculado, nas unidades do produto'}, o V. Venda e a taxa (que muda com o preço).</p>`,
     onConfirm: () => {
       const v = parseNum(val('pv-preco'));
@@ -2492,7 +2518,7 @@ function modalEnviarValorML(itemId) {
         ML.ocupado = true; ML.progresso = 'Enviando valor ao ML...'; render();
         const falhas = []; let ok = 0;
         for (const x of alvo) {
-          try { const r = await mlChamar('preco_ml', { item_id: x.item_id, preco: v }); Object.assign(x, { preco: r.preco, taxa_valor: r.taxa_valor, taxa_pct: r.taxa_pct }); ok++; }
+          try { const r = await mlChamar('preco_ml', { item_id: x.item_id, preco: v }); Object.assign(x, { preco: r.preco, preco_regular: r.preco, preco_promo: null, taxa_valor: r.taxa_valor, taxa_pct: r.taxa_pct, frete_custo: r.frete_custo ?? x.frete_custo }); ok++; }
           catch (e) { falhas.push(`${(x.titulo || '').slice(0, 30)}: ${e.message}`); }
         }
         const ap = aplicarAnuncios(); if (ap.mudou) commit();
@@ -3073,7 +3099,7 @@ async function mlPoll() {
       ML.pollEm = Date.now();
       try {
         const [rl, rp] = await Promise.all([mlChamar('anuncios_list'), mlChamar('pendencias_ml').catch(() => null)]);
-        const novo = rl.anuncios || [], chave = x => (x || []).map(a => `${a.item_id}|${a.preco}|${a.qtd}|${a.status}|${a.taxa_pct}`).join(';');
+        const novo = prepararAnuncios(rl.anuncios || []), chave = x => (x || []).map(a => `${a.item_id}|${a.preco}|${a.qtd}|${a.status}|${a.taxa_pct}|${a.frete_custo}`).join(';');
         const mudouAn = chave(novo) !== chave(ML.anuncios);
         if (mudouAn) { ML.anuncios = novo; const ap = aplicarAnuncios(); if (ap.mudou) commit(); }
         if (rp) ML.pendMl = rp;
