@@ -2741,13 +2741,13 @@ function mlNotificarPedidos(novosIds = null) {
     if (o.status === 'paid' && !avisados.has(o.id + ':venda')) {
       const lancado = DB.estoque.some(u => u.mlPedido === o.id);
       notifAdd('venda', `${it.qty || 1}× ${(it.title || '').slice(0, 70)} · ${brl((it.unit_price || 0) * (it.qty || 1))}${lancado ? '' : ' (não foi possível lançar sozinho)'}`, { oid: o.id, lancado, quando: o.date_created });
-      if (novosIds) toast(`Nova venda no ML: ${(it.title || '').slice(0, 40)} · ${brl((it.unit_price || 0) * (it.qty || 1))}${lancado ? ' (lançada)' : ''}`);
+      if (novosIds?.has?.(o.id)) toast(`Nova venda no ML: ${(it.title || '').slice(0, 40)} · ${brl((it.unit_price || 0) * (it.qty || 1))}${lancado ? ' (lançada)' : ''}`);
       n++;
     }
     if (o.status === 'cancelled' && avisados.has(o.id + ':venda') && !avisados.has(o.id + ':cancelamento')) {
       const volta = envioNaoSaiu(o);
       notifAdd('cancelamento', `Pedido cancelado: ${(it.title || '').slice(0, 70)}${volta ? '' : ' (já tinha sido enviado: confira se o produto voltou)'}`, { oid: o.id, devolvido: volta });
-      if (novosIds) toast('Pedido cancelado no ML' + (volta ? ': estoque devolvido' : ': confira a devolução'), true);
+      if (novosIds?.has?.(o.id)) toast('Pedido cancelado no ML' + (volta ? ': estoque devolvido' : ': confira a devolução'), true);
       n++;
     }
   }
@@ -4938,7 +4938,8 @@ async function iniciarApp() {
   carregar();
   await carregarNuvem();
   // limpeza única das notificações antigas (pedido em 29/11/2026): o sino recomeça só com os avisos novos
-  if (!DB.config.notifLimpasEm) { DB.notificacoes = []; DB.config.notifLimpasEm = hojeISO(); salvar(); }
+  // e os avisos recomeçam a partir de agora (sem isso, as vendas antigas eram avisadas de novo, todas de uma vez)
+  if (DB.config.notifLimpasEm !== '2026-11-29b') { DB.notificacoes = []; DB.config.notifDesde = new Date().toISOString(); DB.config.notifLimpasEm = '2026-11-29b'; salvar(); }
   // abrir o site de novo (computador ou celular) começa em Vendas do dia; atualizar a página (F5) continua onde estava
   const recarregou = (performance.getEntriesByType?.('navigation')?.[0]?.type || '') === 'reload';
   const hv = aliasView(location.hash.slice(1));
