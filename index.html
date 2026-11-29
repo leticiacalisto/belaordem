@@ -131,6 +131,10 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .block{margin-bottom:36px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr)}
 .kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.hist-links{display:inline-flex;gap:6px;align-items:center;font-size:14px}.hist-links .btn-link.on{font-weight:600;text-decoration:underline}
+.tb-an td{white-space:normal}.tb-an td.num,.tb-an td.nw{white-space:nowrap}.tb-an th{padding:10px 8px}.tb-an td{padding:8px 8px}
+.ic-btn{display:inline-flex;align-items:center;gap:6px;padding:0 12px}.ic-btn.on{border-color:var(--accent);color:var(--accent-ink)}
+.filtro-chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);color:var(--accent-ink)}.filtro-chip .btn-link{font-size:16px;line-height:1}
 .kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.k6{grid-template-columns:repeat(6,minmax(0,1fr))}
 .kpi.clic{cursor:pointer;transition:transform .12s,box-shadow .12s}.kpi.clic:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(90,70,140,.10)}
 .kpis > .kpi.on{box-shadow:0 0 0 2px var(--af)}
@@ -153,7 +157,7 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .ml-name.clic{cursor:pointer}
 .rp-pop{position:absolute;right:30px;top:4px;z-index:5;background:#fff;box-shadow:var(--sombra);border-radius:10px;padding:6px}
 @media (max-width:1100px){.grid-inicio{grid-template-columns:1fr}.ini-avisos{position:static}}
-@media (max-width:760px){.ini-duo{grid-template-columns:1fr}}
+@media (max-width:760px){.ini-duo{grid-template-columns:1fr}.kpis.k6,.kpis.k3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .kpi{padding:18px 22px;border-left:1px solid var(--line-2)}
 .kpi:first-child{border-left:0}
 .kpi-l{font-size:13px;color:var(--muted)}
@@ -239,7 +243,7 @@ tr.compra-ini td{border-top:2px solid #e4d9fa}
 .env-item:last-child{border-bottom:0}
 .rep-lista{max-height:330px;overflow:auto}
 .rep-lista li{align-items:center}
-td.sync-ml{color:#0f766e;background:#f1faf4}
+td.sync-ml{color:inherit;background:none}
 input.sync-ok{background:#e8f7ee;border-color:#bfe6cc}
 input.cel-edit{padding:4px 6px;border:1px solid var(--text);border-radius:6px;font:inherit;text-align:right;background:#fff}
 td[data-edit]{cursor:cell}
@@ -248,7 +252,6 @@ body.priv .sens{filter:blur(6px);user-select:none}
 body.priv input[inputmode=decimal]{filter:blur(5px)}
 body.priv .icon-btn.priv-btn{background:var(--text);color:#fff}
 .sync-leg{display:inline-block;padding:1px 9px;border-radius:6px;font-size:13px}
-td.sync-ml::after{content:' ↻';font-size:11.5px;opacity:.7}
 tr.sub td{background:#fcfcfe;font-size:13px}
 td.empty-cell{padding:40px;text-align:center;color:var(--faint);white-space:normal}
 .more{display:flex;justify-content:center;padding:14px}
@@ -324,7 +327,7 @@ input[type=checkbox],input[type=radio],.lines input[type=checkbox],.lines input[
 @media (max-width:1200px){
   .grid-home,.grid-side{grid-template-columns:minmax(0,1fr)}
   .grid-home>*,.grid-side>*{min-width:0}
-  .kpis,.kpis.k5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis,.kpis.k5{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis.k6,.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}
   .kpi{padding:14px 14px;min-width:0}.kpi-v{font-size:19px;overflow-wrap:anywhere}
   .kpi:nth-child(3){border-left:0}
   .kpi:nth-child(n+3){border-top:1px solid var(--line-2)}
@@ -521,6 +524,7 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 const ICON = {
   cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+  filter: '<path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/>',
   pie: '<path d="M12 3v9h9"/><path d="M21 12A9 9 0 1 1 12 3"/>',
@@ -818,7 +822,7 @@ const UI = {
   baixas: { mes: '' },
   view: 'hoje',
   estoque: { ord: {}, tab: 'avenda', q: '', fornecedor: '', mes: '', agrupar: true, limite: LIM.estoque },
-  produtos: { tab: 'tabela', q: '', filtro: 'todos', ordem: 'sku', dir: 'asc', limite: LIM.produtos },
+  produtos: { tab: 'tabela', q: '', filtro: 'todos', ordem: 'disp', dir: 'desc', kpi: 'todos', cat: '', fab: '', limite: LIM.produtos },
   compras: { q: '', abertas: {}, limite: LIM.compras },
   vendas: { tab: 'lista', periodo: hojeISO().slice(0, 7), canal: 'todos', q: '', agrupar: true, soCompras: false, limite: LIM.vendas },
   fisicas: { tab: 'pendentes', q: '' },
@@ -1187,49 +1191,94 @@ function vInicio() {
 /* =========================================================
    Produtos
    ========================================================= */
+const COLS_PROD = [['sku', 'SKU'], ['nome', 'Nome'], ['fab', 'Fabricante'], ['cat', 'Categoria'], ['disp', 'Disp.'], ['sep', 'Sep.'], ['fisico', 'Físico'], ['vend', 'Vend.'], ['custo', 'Custo médio'], ['venda', 'Venda'], ['margem', 'Margem'], ['ncm', 'NCM'], ['ean', 'EAN'], ['acoes', 'Botões']];
+function colsProdutos() { try { const c = JSON.parse(localStorage.getItem('bo_cols_produtos') || 'null'); if (Array.isArray(c) && c.includes('nome')) return c; } catch (_) { /* sem cache */ } return COLS_PROD.map(c => c[0]); }
+/* situação de margem de um produto (média das unidades à venda) */
+function margemProduto(s) { return s && s.cm ? s.sm / s.cm : null; }
 function vProdutos() {
-  const U = UI.produtos, st = statsProdutos(), q = norm(U.q);
-  let ps = DB.produtos.slice();
+  const U = UI.produtos, st = statsProdutos(), q = norm(U.q), M = metasMargem(), h = hojeISO(), d60 = addDias(h, -60);
+  const ult = {}; DB.estoque.forEach(u => { if (u.status === 'vendido' && u.dVenda && (!ult[u.produto] || u.dVenda > ult[u.produto])) ult[u.produto] = u.dVenda; });
+  const mg = p => st[p.id].disp > 0 ? margemProduto(st[p.id]) : null;
+  const GRUPOS = {
+    todos: () => true,
+    com: p => st[p.id].disp > 0,
+    critica: p => mg(p) != null && mg(p) < M.min,
+    abaixo: p => mg(p) != null && mg(p) >= M.min && mg(p) < M.meta,
+    meta: p => mg(p) != null && mg(p) >= M.meta,
+    parados: p => st[p.id].disp > 0 && !(ult[p.id] >= d60),
+  };
+  const nG = k => DB.produtos.filter(GRUPOS[k]).length;
+  let ps = DB.produtos.filter(GRUPOS[U.kpi] || GRUPOS.todos);
   if (q) ps = ps.filter(p => norm([p.nome, p.sku, p.fabricante, p.ean, p.ncm, (p.tipos || []).join(' ')].join(' ')).includes(q));
   if (U.filtro === 'com') ps = ps.filter(p => st[p.id].disp > 0);
   if (U.filtro === 'sem') ps = ps.filter(p => st[p.id].disp <= 0);
+  if (U.cat) ps = ps.filter(p => U.cat === '(sem)' ? !(p.tipos || []).length : (p.tipos || []).includes(U.cat));
+  if (U.fab) ps = ps.filter(p => (p.fabricante || '') === U.fab);
   const val = {
     sku: p => p.sku ?? null, nome: p => p.nome, fab: p => p.fabricante || null, cat: p => (p.tipos || []).join(', ') || null,
-    disp: p => st[p.id].disp, vend: p => st[p.id].vend,
+    disp: p => st[p.id].disp, vend: p => st[p.id].vend, sep: p => st[p.id].sep || 0, fisico: p => st[p.id].disp + (st[p.id].sep || 0),
     custo: p => st[p.id].cc ? st[p.id].sc / st[p.id].cc : null, venda: p => st[p.id].cv ? st[p.id].sv / st[p.id].cv : null,
-    margem: p => st[p.id].cm ? st[p.id].sm / st[p.id].cm : null, ncm: p => p.ncm || null, ean: p => p.ean || null,
+    margem: p => margemProduto(st[p.id]), ncm: p => p.ncm || null, ean: p => p.ean || null,
   };
-  const get = val[U.ordem] || val.sku, sinal = U.dir === 'desc' ? -1 : 1;
+  const ordem = U.ordem || 'disp', get = val[ordem] || val.disp, sinal = (U.dir || 'desc') === 'desc' ? -1 : 1;
   ps.sort((a, b) => {
     const x = get(a), y = get(b);
     if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1; // vazios sempre no fim
-    return sinal * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR', { numeric: true }));
+    return sinal * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR', { numeric: true })) || (a.sku ?? 1e9) - (b.sku ?? 1e9);
   });
+  const bal = (k, rot, sub) => `<div class="kpi clic ${U.kpi === k ? 'on' : ''}" data-action="prodKpi" data-k="${k}" role="button" tabindex="0"><div class="kpi-l">${rot}</div><div class="kpi-v">${nG(k)}</div><div class="kpi-s">${sub}</div></div>`;
+  const unid = DB.estoque.filter(u => u.status === 'avenda').length;
+  const baloes = `<div class="card" style="margin-bottom:18px"><div class="kpis k6">
+    ${bal('todos', 'Cadastrados', 'todos os produtos')}
+    ${bal('com', 'Com estoque', `${unid.toLocaleString('pt-BR')} unidades à venda`)}
+    ${bal('critica', 'Margem crítica', `abaixo de ${pct(M.min)}`)}
+    ${bal('abaixo', 'Abaixo da meta', `entre ${pct(M.min)} e ${pct(M.meta)}`)}
+    ${bal('meta', 'Na meta', `margem de ${pct(M.meta)} ou mais`)}
+    ${bal('parados', 'Parados', 'com estoque e sem venda há 60 dias')}</div></div>`;
+  const nFiltros = (U.filtro && U.filtro !== 'todos' ? 1 : 0) + (U.cat ? 1 : 0) + (U.fab ? 1 : 0);
+  const chipsF = [U.filtro === 'com' ? ['filtro', 'Com estoque'] : U.filtro === 'sem' ? ['filtro', 'Sem estoque'] : null, U.cat ? ['cat', `Categoria: ${U.cat === '(sem)' ? 'sem categoria' : U.cat}`] : null, U.fab ? ['fab', `Fabricante: ${U.fab}`] : null].filter(Boolean);
   const toolbar = `<div class="toolbar">${campoBusca('prod-q', 'produtos.q', U.q, 'Buscar nome, SKU, EAN, fabricante...')}
-    ${select('produtos.filtro', U.filtro, [['todos', 'Todos os produtos'], ['com', 'Com estoque'], ['sem', 'Sem estoque']], 'Filtro de estoque')}</div>`;
-  const th = (col, rotulo, num, titulo) => `<th class="${num ? 'num' : ''}" aria-sort="${U.ordem === col ? (U.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button class="th-btn ${U.ordem === col ? 'on' : ''}" data-action="ordenar" data-col="${col}" title="${titulo || 'Ordenar por ' + rotulo}">${rotulo}<span class="seta">${U.ordem === col ? (U.dir === 'desc' ? '↓' : '↑') : ''}</span></button></th>`;
-  let corpo;
-  if (U.tab === 'tabela') {
-    const vis = ps.slice(0, U.limite);
-    corpo = `<div class="table-wrap"><table class="tb-prod"><thead><tr>${th('sku', 'SKU', true)}${th('nome', 'Nome')}${th('fab', 'Fabricante')}${th('cat', 'Categoria')}${th('disp', 'Disp.', true, 'Disponível: ordenar por estoque disponível')}<th class="num" title="Vendidos no ML e ainda não enviados (estão aqui fisicamente)">Sep.</th><th class="num" title="Físico real = disponível + separado">Físico</th>${th('vend', 'Vend.', true, 'Vendidos: ordenar por unidades vendidas')}${th('custo', 'Custo', true, 'Custo médio das unidades em estoque (sem estoque: de todo o histórico)')}${th('venda', 'Venda', true, 'Valor de venda médio')}${th('margem', 'Margem', true, 'Margem média')}${th('ncm', 'NCM')}${th('ean', 'EAN')}<th></th></tr></thead><tbody>
+    <button class="btn ic-btn ${nFiltros ? 'on' : ''}" data-action="prodFiltro" title="Filtrar por estoque, categoria ou fabricante" aria-label="Filtros">${ic('filter', 18)}${nFiltros ? `<span class="tab-n">${nFiltros}</span>` : ''}</button>
+    <button class="btn ic-btn" data-action="prodColunas" title="Escolher as colunas da tabela" aria-label="Colunas">${ic('sliders', 18)}</button>
+    ${chipsF.map(([k, t]) => `<span class="chip filtro-chip">${esc(t)} <button class="btn-link" data-action="prodLimpaFiltro" data-k="${k}" aria-label="Tirar filtro">×</button></span>`).join('')}</div>`;
+  const cols = new Set(colsProdutos());
+  const th = (col, rotulo, num, titulo) => cols.has(col) ? `<th class="${num ? 'num' : ''}" aria-sort="${ordem === col ? (U.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button class="th-btn ${ordem === col ? 'on' : ''}" data-action="ordenar" data-col="${col}" title="${titulo || 'Ordenar por ' + rotulo}">${rotulo}<span class="seta">${ordem === col ? (U.dir === 'asc' ? '↑' : '↓') : ''}</span></button></th>` : '';
+  const td = (col, html) => cols.has(col) ? html : '';
+  const vis = ps.slice(0, U.limite);
+  const corpo = `<div class="table-wrap livre"><table class="tb-prod"><thead><tr>${th('sku', 'SKU', true)}${th('nome', 'Nome')}${th('fab', 'Fabricante')}${th('cat', 'Categoria')}${th('disp', 'Disp.', true, 'Disponível: ordenar por estoque disponível')}${th('sep', 'Sep.', true, 'Vendidos no ML e ainda não enviados (estão aqui fisicamente)')}${th('fisico', 'Físico', true, 'Físico real = disponível + separado')}${th('vend', 'Vend.', true, 'Vendidos: ordenar por unidades vendidas')}${th('custo', 'Custo médio', true, 'Custo médio das unidades em estoque (sem estoque: última compra)')}${th('venda', 'Venda', true, 'Valor de venda médio')}${th('margem', 'Margem', true, 'Margem média das unidades à venda')}${th('ncm', 'NCM')}${th('ean', 'EAN')}${cols.has('acoes') ? '<th></th>' : ''}</tr></thead><tbody>
     ${vis.length ? vis.map(p => {
-      const s = st[p.id];
-      return `<tr class="clic" data-action="editarProduto" data-id="${p.id}"><td class="num muted">${p.sku ?? '—'}</td><td class="prod"><div class="pn">${esc(p.nome)}</div></td><td>${chip('fabricante', p.fabricante)}</td><td><div class="chips">${(p.tipos || []).map(t => chip('tipo', t)).join('')}</div></td>
-      <td class="num"><b style="color:${s.disp ? 'var(--text)' : 'var(--faint)'}">${s.disp}</b></td><td class="num">${s.sep || '—'}</td><td class="num"><b>${s.disp + s.sep}</b></td><td class="num">${s.vend}</td><td class="num">${brl(s.cc ? s.sc / s.cc : null)}</td><td class="num">${brl(s.cv ? s.sv / s.cv : null)}</td><td class="num">${pct(s.cm ? s.sm / s.cm : null)}</td>
-      <td class="muted">${esc(p.ncm || '—')}</td><td class="muted">${esc(p.ean || '—')}</td>
-      <td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="compraProduto" data-id="${p.id}">Compra</button>${s.disp ? `<button class="btn btn-sm btn-dark" data-action="venderProduto" data-id="${p.id}">Vender</button>` : ''}<button class="ghost-ic" data-action="editarProduto" data-id="${p.id}" aria-label="Editar produto">${ic('edit', 16)}</button></div></td></tr>`;
-    }).join('') : vazioLinha(14)}
+      const s = st[p.id], m = margemProduto(s), cls = s.disp > 0 && m != null ? (m < M.min ? ' mg-baixa' : m >= M.meta ? ' mg-meta' : '') : '';
+      return `<tr class="clic${cls}" data-action="editarProduto" data-id="${p.id}">${td('sku', `<td class="num muted">${p.sku ?? '—'}</td>`)}${td('nome', `<td class="prod"><div class="pn">${esc(p.nome)}</div></td>`)}${td('fab', `<td>${chip('fabricante', p.fabricante)}</td>`)}${td('cat', `<td><div class="chips">${(p.tipos || []).map(t => chip('tipo', t)).join('')}</div></td>`)}
+      ${td('disp', `<td class="num"><b style="color:${s.disp ? 'var(--text)' : 'var(--faint)'}">${s.disp}</b></td>`)}${td('sep', `<td class="num">${s.sep || '—'}</td>`)}${td('fisico', `<td class="num"><b>${s.disp + (s.sep || 0)}</b></td>`)}${td('vend', `<td class="num">${s.vend}</td>`)}${td('custo', `<td class="num">${brl(s.cc ? s.sc / s.cc : null)}</td>`)}${td('venda', `<td class="num">${brl(s.cv ? s.sv / s.cv : null)}</td>`)}${td('margem', `<td class="num ${m != null && m < 0 ? 'neg' : ''}">${pct(m)}</td>`)}
+      ${td('ncm', `<td class="muted">${esc(p.ncm || '—')}</td>`)}${td('ean', `<td class="muted">${esc(p.ean || '—')}</td>`)}
+      ${td('acoes', `<td><div class="row-actions"><button class="btn btn-sm btn-soft" data-action="compraProduto" data-id="${p.id}">Compra</button>${s.disp ? `<button class="btn btn-sm btn-dark" data-action="venderProduto" data-id="${p.id}">Vender</button>` : ''}<button class="ghost-ic" data-action="editarProduto" data-id="${p.id}" aria-label="Editar produto">${ic('edit', 16)}</button></div></td>`)}</tr>`;
+    }).join('') : vazioLinha(cols.size)}
     </tbody></table></div>${botaoMais(ps.length, 'produtos.limite', U.limite)}`;
-  } else {
-    const cols = [...DB.config.tipos, '(Sem categoria)'];
-    corpo = `<div class="board">${cols.map(t => {
-      const itens = ps.filter(p => t === '(Sem categoria)' ? !(p.tipos || []).length : (p.tipos || []).includes(t)).sort((a, b) => (a.sku ?? 1e9) - (b.sku ?? 1e9));
-      return `<div class="col"><div class="col-h">${t === '(Sem categoria)' ? '<span class="muted">Sem categoria</span>' : chip('tipo', t)}<span class="faint">${itens.length}</span></div>
-      ${itens.map(p => `<button class="bcard" data-action="editarProduto" data-id="${p.id}"><div class="bt">${esc(p.nome)}</div><div class="bm">${chip('fabricante', p.fabricante)}<span>${st[p.id].disp} disp.</span></div></button>`).join('') || '<p class="empty-note" style="padding:0 6px">Vazio</p>'}</div>`;
-    }).join('')}</div>`;
-  }
-  return `<div class="page">${pageHead('Produtos', `${DB.produtos.length} produtos cadastrados`, `<button class="btn" data-action="novaCompra">Registrar compra</button><button class="btn btn-dark" data-action="novoProduto">${ic('plus', 18)} Novo produto</button>`)}
-  ${tabs('produtos.tab', U.tab, [['tabela', 'Tabela'], ['categoria', 'Por categoria']])}${toolbar}${corpo}</div>`;
+  return `<div class="page">${pageHead('Produtos', `${DB.produtos.length} produtos cadastrados${ps.length !== DB.produtos.length ? ` · ${ps.length} na lista` : ''}`, `<button class="btn" data-action="novaCompra">Registrar compra</button><button class="btn btn-dark" data-action="novoProduto">${ic('plus', 18)} Novo produto</button>`)}
+  ${baloes}${toolbar}${corpo}</div>`;
+}
+function modalFiltroProdutos() {
+  const U = UI.produtos, fabs = [...new Set(DB.produtos.map(p => p.fabricante).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const opt = (v, l, a) => `<option value="${esc(v)}" ${String(v) === String(a || '') ? 'selected' : ''}>${esc(l)}</option>`;
+  abrirModal({
+    titulo: 'Filtrar produtos', largura: 520,
+    corpo: `<div class="form-grid">
+      ${campo('pf-est', 'Estoque', `<select id="pf-est">${opt('todos', 'Todos', U.filtro)}${opt('com', 'Com estoque', U.filtro)}${opt('sem', 'Sem estoque', U.filtro)}</select>`)}
+      ${campo('pf-cat', 'Categoria', `<select id="pf-cat">${opt('', 'Todas', U.cat)}${DB.config.tipos.map(t => opt(t, t, U.cat)).join('')}${opt('(sem)', 'Sem categoria', U.cat)}</select>`)}
+      ${campo('pf-fab', 'Fabricante', `<select id="pf-fab">${opt('', 'Todos', U.fab)}${fabs.map(f => opt(f, f, U.fab)).join('')}</select>`)}</div>`,
+    rodape: `<button class="btn btn-sm btn-soft left" data-action="prodLimpaFiltro" data-k="tudo">Limpar filtros</button><button class="btn btn-soft" data-action="fecharModal">Cancelar</button><button class="btn btn-dark" data-action="confirmarModal">Aplicar</button>`,
+    onConfirm: () => { U.filtro = val('pf-est'); U.cat = val('pf-cat'); U.fab = val('pf-fab'); resetLimite(); render(); },
+  });
+}
+function modalColunasProdutos() {
+  const atual = new Set(colsProdutos());
+  abrirModal({
+    titulo: 'Colunas da tabela de produtos', largura: 520,
+    corpo: `<p class="muted" style="margin:0 0 12px">Marque o que você quer ver. A escolha fica salva neste aparelho.</p>
+      <div class="chips" style="gap:8px">${COLS_PROD.map(([k, n]) => `<label class="check" style="background:#f6f6f9;padding:6px 10px;border-radius:8px"><input type="checkbox" class="cp-ck" value="${k}" ${atual.has(k) ? 'checked' : ''} ${k === 'nome' ? 'disabled' : ''}> ${n}</label>`).join('')}</div>`,
+    rodape: `<button class="btn btn-sm btn-soft left" data-action="prodColunasPadrao">Mostrar todas</button><button class="btn btn-soft" data-action="fecharModal">Cancelar</button><button class="btn btn-dark" data-action="confirmarModal">Aplicar</button>`,
+    onConfirm: () => { const ks = ['nome', ...$$('.cp-ck:checked').map(x => x.value).filter(k => k !== 'nome')]; try { localStorage.setItem('bo_cols_produtos', JSON.stringify(ks)); } catch (_) { /* sem cache */ } render(); },
+  });
 }
 
 /* =========================================================
@@ -1258,11 +1307,14 @@ function vEstoque() {
   const vendidoTab = U.tab === 'vendido' || U.tab === 'separado';
   const ABAS = [['avenda', 'À venda', nA], ['separado', 'Separado', nS], ['vendido', 'Vendidos', DB.estoque.length - nA], ['geral', 'Geral', DB.estoque.length], ['anuncios', 'Anúncios ML', (ML.anuncios || []).filter(a => a.status === 'active').length]];
   const custoVenda = DB.estoque.filter(i => i.status === 'avenda').reduce((t, i) => t + (custoRef(i) || 0), 0);
+  const balE = (k, rot, v, sub) => `<div class="kpi clic ${U.tab === k ? 'on' : ''}" data-action="set" data-path="estoque.tab" data-value="${k}" role="button" tabindex="0"><div class="kpi-l">${rot}</div><div class="kpi-v">${v}</div><div class="kpi-s">${sub}</div></div>`;
+  const nAtivos = (ML.anuncios || []).filter(a => a.status === 'active').length;
   const kpiEstoque = `<div class="card" style="margin-bottom:18px"><div class="kpis">
-    <div class="kpi"><div class="kpi-l">À venda</div><div class="kpi-v">${nA}</div><div class="kpi-s">unidades disponíveis</div></div>
-    <div class="kpi"><div class="kpi-l">Separado</div><div class="kpi-v">${nS}</div><div class="kpi-s">vendidas, ainda não enviadas</div></div>
-    <div class="kpi"><div class="kpi-l">Físico real</div><div class="kpi-v">${nA + nS}</div><div class="kpi-s">à venda + separado</div></div>
-    <div class="kpi"><div class="kpi-l">Valor em estoque</div><div class="kpi-v">${brl(custoVenda)}</div><div class="kpi-s">a custo, só o que está à venda</div></div></div></div>`;
+    ${balE('avenda', 'À venda', nA, `unidades disponíveis · físico real ${nA + nS}`)}
+    ${balE('separado', 'Separado', nS, 'vendidas, ainda não enviadas')}
+    ${balE('anuncios', 'Anúncios ML', nAtivos, `ativos · ${(ML.anuncios || []).filter(a => a.status === 'paused').length} pausados`)}
+    ${balE('valor', 'Valor em estoque', brl(custoVenda), 'a custo · clique para ver os maiores')}</div></div>`;
+  const histLinks = `<span class="hist-links"><span class="hint">Histórico:</span> <button class="btn-link ${U.tab === 'vendido' ? 'on' : ''}" data-action="set" data-path="estoque.tab" data-value="vendido">Vendidos (${(DB.estoque.length - nA).toLocaleString('pt-BR')})</button> · <button class="btn-link ${U.tab === 'geral' ? 'on' : ''}" data-action="set" data-path="estoque.tab" data-value="geral">Geral</button></span>`;
 
   const cQtd = g => `<td><span class="qtd">${g.ids.length}</span></td>`;
   const cSku = i => `<td class="num muted">${P[i.produto]?.sku ?? '—'}</td>`;
@@ -1318,20 +1370,128 @@ function vEstoque() {
   const nCols = cols.length + 1;
   if (U.tab === 'anuncios') {
     if (!ML.anuncios && ML.status?.connected && !ML.carregandoAn) { ML.carregandoAn = true; mlCarregarAnuncios().then(() => { ML.carregandoAn = false; render(); }).catch(() => { ML.carregandoAn = false; }); }
-    return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}${kpiEstoque}${tabs('estoque.tab', U.tab, ABAS)}${cardAnuncios()}</div>`;
+    return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="exportarBalanco">Exportar balanço</button> <button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}${kpiEstoque}${cardAnuncios()}</div>`;
   }
-  return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
+  if (U.tab === 'valor') return `<div class="page">${pageHead('Estoque', 'Produtos com mais dinheiro parado no estoque, a custo', `<button class="btn" data-action="exportarBalanco">Exportar balanço</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}${kpiEstoque}<div class="sec-head"><h2>Maiores valores em estoque</h2>${histLinks}</div>${blocoValorEstoque()}</div>`;
+  return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="exportarBalanco">Exportar balanço</button> <button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
   ${kpiEstoque}
-  ${tabs('estoque.tab', U.tab, ABAS)}
   <div class="toolbar">${campoBusca('est-q', 'estoque.q', U.q, 'Buscar produto, SKU, NF, cliente...')}
     ${select('estoque.fornecedor', U.fornecedor, [['', 'Todos os fornecedores'], ...fornecedores.map(f => [f, f])], 'Fornecedor')}
     ${vendidoTab ? select('estoque.mes', U.mes, [['', 'Todos os meses'], ...meses.map(m => [m, nomeMes(m)])], 'Mês da venda') : ''}
     <label class="check"><input type="checkbox" data-bind="estoque.agrupar" ${U.agrupar ? 'checked' : ''}> ${U.tab === 'avenda' ? 'Agrupar por SKU' : 'Agrupar unidades iguais'}</label>
-    <button class="btn btn-sm btn-soft" style="margin-left:auto" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></div>
-  ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, marcado como "simulado" na tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. Enquanto estiver simulado, a margem aqui não é a do anúncio.</span><button class="btn btn-sm" data-action="limparSimulacoes">Voltar a seguir o ML</button></div>`; })()}
+    <span style="margin-left:auto;display:flex;gap:14px;align-items:center">${histLinks}<button class="btn btn-sm btn-soft" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></span></div>
+  ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, marcado como "simulado" na tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. Enquanto estiver simulado, a margem aqui não é a do anúncio.</span><span style="display:flex;gap:8px"><button class="btn btn-sm" data-action="limparSimulacoes">Voltar aos valores do ML</button><button class="btn btn-sm btn-dark" data-action="precosSimuladosML" ${DB.estoque.some(u => u.status === 'avenda' && u.sim?.v) ? '' : 'disabled title="Só o valor de venda vai para o ML (taxa e frete são do ML)"'}>Atualizar preços no Mercado Livre</button></span></div>`; })()}
   <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, custoRef))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
   <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${rows.join('') || vazioLinha(nCols)}</tbody></table></div>
   ${botaoMais(grupos.length, 'estoque.limite', U.limite)}</div>`;
+}
+
+const addMeses = (d, n) => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10); };
+/* ---------- Estoque: maiores valores parados (balão "Valor em estoque") ---------- */
+function blocoValorEstoque() {
+  const P = mapaProdutos(), g = {};
+  for (const u of DB.estoque) { if (u.status !== 'avenda') continue; const x = g[u.produto] = g[u.produto] || { pid: u.produto, n: 0, custo: 0, venda: 0, lucro: 0 }; x.n++; x.custo += custoRef(u) || 0; x.venda += u.venda || 0; x.lucro += lucro(u) || 0; }
+  const l = Object.values(g).sort((a, b) => b.custo - a.custo), tot = sum(l, x => x.custo);
+  let acum = 0;
+  return `<div class="table-wrap livre"><table><thead><tr><th class="num">#</th><th>Produto</th><th class="num">Unidades</th><th class="num">Custo médio</th><th class="num">Valor a custo</th><th class="num">% do estoque</th><th class="num">Acumulado</th><th class="num">Valor de venda</th><th class="num">Lucro previsto</th></tr></thead><tbody>
+    ${l.map((x, k) => { acum += x.custo; return `<tr class="clic" data-action="editarProduto" data-id="${x.pid}"><td class="num muted">${k + 1}</td><td>${esc(P[x.pid]?.nome || '—')}</td><td class="num">${x.n}</td><td class="num">${brl(x.custo / x.n)}</td><td class="num"><b>${brl(x.custo)}</b></td><td class="num">${pct(tot ? x.custo / tot : null)}</td><td class="num muted">${pct(tot ? acum / tot : null)}</td><td class="num">${brl(x.venda)}</td><td class="num ${x.lucro < 0 ? 'neg' : ''}">${brl(x.lucro)}</td></tr>`; }).join('')}
+    <tr class="total"><td></td><td>Total</td><td class="num">${sum(l, x => x.n)}</td><td></td><td class="num">${brl(tot)}</td><td class="num">100%</td><td></td><td class="num">${brl(sum(l, x => x.venda))}</td><td class="num">${brl(sum(l, x => x.lucro))}</td></tr></tbody></table></div>`;
+}
+
+/* ---------- Balanço de estoque por período (para o contador): planilha ou PDF ---------- */
+function balancoEstoque(mes) {
+  const ini = mes + '-01', fim = addDias(addMeses(ini, 1), -1), dia1 = addDias(fim, 1), P = mapaProdutos(), g = {};
+  const linha = pid => g[pid] = g[pid] || { pid, ini: 0, ent: 0, vend: 0, baixa: 0, fimQ: 0, receita: 0, cmv: 0, lucro: 0 };
+  const noEstoque = (u, d) => u.dCompra && u.dCompra < d && u.status !== 'areceber' && (u.status === 'avenda' || (u.status === 'vendido' && u.dVenda && u.dVenda >= d));
+  for (const u of DB.estoque) {
+    if (noEstoque(u, ini)) linha(u.produto).ini++;
+    if (noEstoque(u, dia1)) linha(u.produto).fimQ++;
+    if (u.dCompra >= ini && u.dCompra <= fim && u.status !== 'areceber') linha(u.produto).ent++;
+    if (u.status === 'vendido' && u.dVenda >= ini && u.dVenda <= fim) {
+      const x = linha(u.produto), baixa = u.vendaFisica && !(u.venda > 0) && /baixa|consumo|perda|doa/i.test(mapaVF()[u.vendaFisica]?.pessoa || '');
+      if (baixa) x.baixa++; else { x.vend++; x.receita += u.venda || 0; x.cmv += custoRef(u) || 0; x.lucro += lucro(u) || 0; }
+    }
+  }
+  const linhas = Object.values(g).filter(x => x.ini || x.ent || x.vend || x.baixa || x.fimQ).map(x => {
+    const cm = x.fimQ ? custoNaData(x.pid, dia1) : null;
+    return { ...x, nome: P[x.pid]?.nome || '—', sku: P[x.pid]?.sku ?? '', ean: P[x.pid]?.ean || '', custoMedio: cm, valorFim: cm != null ? cm * x.fimQ : 0, margem: x.receita ? x.lucro / x.receita : null };
+  }).sort((a, b) => b.valorFim - a.valorFim || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const tot = k => sum(linhas, x => x[k] || 0);
+  return { mes, ini, fim, linhas, tot: { ini: tot('ini'), ent: tot('ent'), vend: tot('vend'), baixa: tot('baixa'), fimQ: tot('fimQ'), valorFim: tot('valorFim'), receita: tot('receita'), cmv: tot('cmv'), lucro: tot('lucro') } };
+}
+function modalExportarBalanco() {
+  const h = hojeISO(), mesAtual = h.slice(0, 7), meses = [...new Set(DB.estoque.map(u => (u.dCompra || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const padrao = addMeses(mesAtual + '-01', -1).slice(0, 7);
+  abrirModal({
+    titulo: 'Exportar balanço de estoque', largura: 520,
+    corpo: `<p class="hint" style="margin-top:0">Para cada produto: estoque no início e no fim do mês, entradas, vendas, baixas, custo médio (a compra mais antiga sai primeiro), valor do estoque a custo, faturamento, CMV, lucro e margem das vendas do mês.</p>
+      <div class="form-grid">${campo('bal-mes', 'Mês', `<select id="bal-mes">${meses.filter(m => m <= mesAtual).map(m => `<option value="${m}" ${m === padrao ? 'selected' : ''}>${nomeMes(m)}${m === mesAtual ? ' (ainda aberto)' : ''}</option>`).join('')}</select>`)}
+      ${campo('bal-fmt', 'Formato', `<select id="bal-fmt"><option value="xlsx">Planilha (Excel)</option><option value="pdf">PDF</option></select>`)}</div>`,
+    rodape: rodapePadrao('Exportar'),
+    onConfirm: () => { const b = balancoEstoque(val('bal-mes')); if (val('bal-fmt') === 'pdf') balancoPDF(b); else balancoPlanilha(b); },
+  });
+}
+const numBR = (v, d = 2) => v == null || !isFinite(v) ? '' : Number(v).toFixed(d).replace('.', ',');
+function baixarArquivo(nome, conteudo, tipo) {
+  const blob = new Blob([conteudo], { type: tipo }), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+function balancoPlanilha(b) {
+  const cab = ['SKU', 'EAN', 'Produto', 'Estoque inicial', 'Entradas', 'Vendas (un.)', 'Baixas/consumo (un.)', 'Estoque final', 'Custo médio final', 'Valor do estoque final', 'Faturamento', 'CMV', 'Lucro', 'Margem'];
+  const esc2 = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const L = b.linhas.map(x => [x.sku, x.ean, x.nome, x.ini, x.ent, x.vend, x.baixa, x.fimQ, numBR(x.custoMedio), numBR(x.valorFim), numBR(x.receita), numBR(x.cmv), numBR(x.lucro), x.margem != null ? numBR(x.margem * 100, 1) + '%' : '']);
+  const t = b.tot; L.push(['', '', 'TOTAL', t.ini, t.ent, t.vend, t.baixa, t.fimQ, '', numBR(t.valorFim), numBR(t.receita), numBR(t.cmv), numBR(t.lucro), t.receita ? numBR(t.lucro / t.receita * 100, 1) + '%' : '']);
+  const csv = '﻿' + [`Balanço de estoque - ${nomeMes(b.mes)} (${fdata(b.ini)} a ${fdata(b.fim)}) - Bela Ordem`, '', cab.map(esc2).join(';'), ...L.map(r => r.map(esc2).join(';'))].join('\r\n');
+  baixarArquivo(`balanco-estoque-${b.mes}.csv`, csv, 'text/csv;charset=utf-8');
+  toast('Planilha do balanço baixada (abre no Excel)');
+}
+function balancoPDF(b) {
+  const t = b.tot, w = window.open('', '_blank');
+  if (!w) return toast('O navegador bloqueou a janela do PDF. Libere pop-ups para o site.', true);
+  const tr = x => `<tr><td>${esc(String(x.sku))}</td><td>${esc(x.nome)}</td><td class="n">${x.ini}</td><td class="n">${x.ent}</td><td class="n">${x.vend}</td><td class="n">${x.baixa}</td><td class="n"><b>${x.fimQ}</b></td><td class="n">${brl(x.custoMedio)}</td><td class="n"><b>${brl(x.valorFim)}</b></td><td class="n">${brl(x.receita)}</td><td class="n">${brl(x.cmv)}</td><td class="n">${brl(x.lucro)}</td><td class="n">${pct(x.margem)}</td></tr>`;
+  w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Balanço de estoque ${nomeMes(b.mes)} - Bela Ordem</title><style>
+    body{font-family:Outfit,Segoe UI,Arial,sans-serif;color:#1d1d24;margin:28px;font-size:11px}h1{font-size:20px;margin:0 0 4px;font-weight:600}.sub{color:#6b6b76;margin-bottom:16px}
+    .res{display:flex;gap:14px;margin:0 0 18px}.res div{border:1px solid #e3def3;border-radius:10px;padding:8px 12px;background:#faf8ff}.res span{display:block;color:#6b46c1;font-size:9.5px;text-transform:uppercase;letter-spacing:.06em}.res b{font-size:14px}
+    table{border-collapse:collapse;width:100%}th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#6b6b76;border-bottom:1px solid #ccc;padding:5px 4px}td{padding:4px;border-bottom:1px solid #eee}.n{text-align:right;white-space:nowrap}tr.tot td{font-weight:600;border-top:1.5px solid #999}
+    @page{size:A4 landscape;margin:12mm}</style></head><body>
+    <h1>Balanço de estoque · ${nomeMes(b.mes)}</h1><div class="sub">Bela Ordem · ${fdata(b.ini)} a ${fdata(b.fim)} · custo médio: a compra mais antiga sai primeiro · gerado em ${fdata(hojeISO())}</div>
+    <div class="res"><div><span>Estoque inicial</span><b>${t.ini} un.</b></div><div><span>Entradas</span><b>${t.ent} un.</b></div><div><span>Vendas</span><b>${t.vend} un.</b></div><div><span>Baixas e consumo</span><b>${t.baixa} un.</b></div><div><span>Estoque final</span><b>${t.fimQ} un.</b></div><div><span>Valor do estoque final</span><b>${brl(t.valorFim)}</b></div><div><span>Faturamento</span><b>${brl(t.receita)}</b></div><div><span>CMV</span><b>${brl(t.cmv)}</b></div><div><span>Margem</span><b>${pct(t.receita ? t.lucro / t.receita : null)}</b></div></div>
+    <table><thead><tr><th>SKU</th><th>Produto</th><th class="n">Inicial</th><th class="n">Entradas</th><th class="n">Vendas</th><th class="n">Baixas</th><th class="n">Final</th><th class="n">Custo médio</th><th class="n">Valor final</th><th class="n">Faturamento</th><th class="n">CMV</th><th class="n">Lucro</th><th class="n">Margem</th></tr></thead>
+    <tbody>${b.linhas.map(tr).join('')}<tr class="tot"><td></td><td>Total</td><td class="n">${t.ini}</td><td class="n">${t.ent}</td><td class="n">${t.vend}</td><td class="n">${t.baixa}</td><td class="n">${t.fimQ}</td><td></td><td class="n">${brl(t.valorFim)}</td><td class="n">${brl(t.receita)}</td><td class="n">${brl(t.cmv)}</td><td class="n">${brl(t.lucro)}</td><td class="n">${pct(t.receita ? t.lucro / t.receita : null)}</td></tr></tbody></table>
+    <script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
+
+/* ---------- Valores simulados → preço nos anúncios do ML ---------- */
+function modalPrecosSimuladosML() {
+  const P = mapaProdutos(), ANM = mapaAnuncios(), sims = {};
+  DB.estoque.forEach(u => { if (u.status === 'avenda' && u.sim?.v && u.venda > 0) sims[u.produto] = u.venda; });
+  const linhas = [];
+  for (const [pid, v] of Object.entries(sims)) for (const a of (ANM[pid] || []).filter(x => x.status === 'active' && !x.tem_variacoes)) linhas.push({ pid, a, v });
+  if (!linhas.length) return toast('Nenhum valor de venda simulado com anúncio ativo.', true);
+  abrirModal({
+    titulo: 'Atualizar preços no Mercado Livre', largura: 820,
+    corpo: `<p class="hint" style="margin-top:0">O valor que você simulou vai para o anúncio do ML. Desmarque o que não quer mudar ou ajuste o valor de cada anúncio (o Premium costuma ter preço maior). A taxa e o frete novos vêm do ML depois da mudança.</p>
+      <div class="table-wrap livre"><table><thead><tr><th></th><th>Produto</th><th>Anúncio</th><th>Tipo</th><th class="num">Hoje no ML</th><th class="num">Novo preço</th></tr></thead><tbody>
+      ${linhas.map((l, k) => `<tr><td><input type="checkbox" class="ps-ck" data-k="${k}" checked></td><td>${esc((P[l.pid]?.nome || '').slice(0, 34))}</td><td>${esc((l.a.titulo || '').slice(0, 40))}<div class="hint">${esc(l.a.item_id)}</div></td><td>${l.a.tipo === 'gold_pro' ? 'Premium' : 'Clássico'}</td><td class="num">${brl(l.a.preco_regular ?? l.a.preco)}${l.a.preco_promo != null ? `<div class="hint">promo ${brl(l.a.preco_promo)}</div>` : ''}</td><td class="num"><input class="ps-v" data-k="${k}" inputmode="decimal" value="${fmtIn(l.v)}" style="width:90px;text-align:right"></td></tr>`).join('')}</tbody></table></div>`,
+    rodape: rodapePadrao('Atualizar no ML'), dados: { ps: linhas },
+    onConfirm: () => {
+      const sel = MODAL.ps.map((l, k) => ({ ...l, novo: parseNum(document.querySelector(`.ps-v[data-k="${k}"]`).value), on: document.querySelector(`.ps-ck[data-k="${k}"]`).checked })).filter(x => x.on && x.novo > 0);
+      if (!sel.length) return erro('Marque ao menos um anúncio com um preço válido.');
+      (async () => {
+      ML.ocupado = true; toast('Enviando os preços ao ML...'); let ok = 0; const falhas = [];
+      for (const x of sel) {
+        try { const r = await mlChamar('preco_ml', { item_id: x.a.item_id, preco: x.novo }); Object.assign(x.a, { preco: r.preco, preco_regular: r.preco, preco_promo: null, taxa_valor: r.taxa_valor, taxa_pct: r.taxa_pct, frete_custo: r.frete_custo ?? x.a.frete_custo }); ok++; }
+        catch (e) { falhas.push(`${x.a.item_id}: ${e.message}`); }
+      }
+      ML.ocupado = false;
+      const feitos = new Set(sel.filter(x => !falhas.some(f => f.startsWith(x.a.item_id))).map(x => x.pid));
+      DB.estoque.forEach(u => { if (u.sim && feitos.has(u.produto)) { delete u.sim.v; if (!Object.keys(u.sim).length) delete u.sim; } });
+      aplicarAnuncios();
+      commit(`${plural(ok, 'anúncio atualizado', 'anúncios atualizados')} no ML${falhas.length ? ` · ${falhas.length} com erro: ${falhas.slice(0, 2).join(' | ')}` : ''}`);
+      })();
+    },
+  });
 }
 
 /* =========================================================
@@ -2581,16 +2741,14 @@ function cardAnuncios() {
   const chipSt = st => st === 'active' ? '<span class="chip c-green">Ativo</span>' : st === 'paused' ? '<span class="chip c-orange">Inativo</span>' : `<span class="chip">${esc(st || '—')}</span>`;
   const filtro = (k, rotulo) => `<button class="btn btn-sm ${f === k ? 'btn-dark' : 'btn-soft'}" data-action="set" data-path="estoque.anFiltro" data-value="${f === k ? 'todos' : k}" aria-pressed="${f === k}">${rotulo} (${cont[k]})</button>`;
   const tabela = !ML.anuncios ? '<p class="hint" style="margin-top:12px">Aperte "Atualizar anúncios do ML" para carregar os anúncios (também carregam sozinhos ao abrir o site).</p>'
-    : `<div class="table-wrap livre" style="margin-top:14px;max-height:520px;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Anúncio</th><th>Produto</th><th>Situação</th><th class="num">Preço ML</th><th class="num">Taxa</th><th class="num">Custo</th><th class="num">Margem est.</th><th class="num">Estoque ML</th><th class="num">Estoque site</th><th></th></tr></thead><tbody>
+    : `<div class="table-wrap livre" style="margin-top:14px;max-height:62vh;overflow-y:auto;overflow-x:hidden"><table class="tb-an"><thead><tr><th class="num">SKU</th><th>Anúncio</th><th>Produto</th><th>Situação</th><th class="num">Preço</th><th class="num">Taxa</th><th class="num">Frete</th><th class="num">Custo</th><th class="num">Margem</th><th class="num" title="Estoque no ML">ML</th><th class="num" title="Estoque no site">Site</th><th></th></tr></thead><tbody>
       ${linhas.length ? linhas.map(l => { const a = l.a, mexe = a.status === 'active' || a.status === 'paused', ativo = a.status === 'active';
-        return `<tr class="clic" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}"><td class="num muted">${l.p?.sku ?? '—'}</td><td>${esc((a.titulo || '').slice(0, 54))}</td><td>${l.p ? esc(l.p.nome.slice(0, 28)) : '<span class="chip c-orange">sem vínculo</span>'}</td><td>${chipSt(a.status)}</td><td class="num">${precoAnuncioHtml(a)}</td><td class="num">${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</td><td class="num">${l.mg ? brl(l.mg.custo) : '—'}</td><td class="num ${l.mg && l.mg.lucro < 0 ? 'neg' : ''}" title="${l.mg ? 'Lucro estimado por unidade: ' + brl(l.mg.lucro) : ''}">${l.mg ? pct(l.mg.margem) : '—'}</td><td class="num">${a.qtd ?? '—'}</td><td class="num ${diverge(l) ? 'neg' : ''}" title="${l.c && l.c.n > 1 ? 'Estoque compartilhado: os ' + l.c.n + ' anúncios ligados puxam do mesmo estoque' : ''}">${l.c ? l.site : '—'}</td>
-        <td style="white-space:nowrap">${mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlAnuncioStatus" data-item="${esc(a.item_id)}" data-to="${ativo ? 'paused' : 'active'}" title="${ativo ? 'Pausar' : 'Ativar'}${l.c && l.c.n > 1 ? ' os anúncios ligados deste produto' : ' anúncio'}" aria-label="${ativo ? 'Pausar anúncio' : 'Ativar anúncio'}" ${off}>${ic(ativo ? 'pause' : 'play', 18)}</button> ` : ''}${l.p && mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarUm" data-item="${esc(a.item_id)}" title="Enviar estoque ao ML" aria-label="Enviar estoque ao ML" ${off}>${ic('box', 18)}</button> <button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarValor" data-item="${esc(a.item_id)}" title="Enviar valor de venda ao ML" aria-label="Enviar valor de venda ao ML" ${off}>${ic('cash', 18)}</button>` : ''}</td></tr>`; }).join('') : vazioLinha(11, 'Nenhum anúncio neste filtro.')}
-      </tbody></table></div><p class="hint" style="margin-top:6px">${plural(cont.ativos, 'anúncio ativo', 'anúncios ativos')} e ${cont.pausados} pausado(s). Clique numa linha para ver os detalhes. Preço, taxa e frete dos ativos vêm do ML e atualizam as unidades à venda sozinhos. Estoque, valor e ativar/pausar só mudam no ML quando você confirma. Anúncios ligados do mesmo produto usam o mesmo estoque: o ML mostra o mesmo número nos dois.</p>`;
+        return `<tr class="clic" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}"><td class="num muted">${l.p?.sku ?? '—'}</td><td>${esc(a.titulo || '')}<div class="hint">${a.tipo === 'gold_pro' ? 'Premium' : 'Clássico'} · ${esc(a.item_id)}</div></td><td>${l.p ? esc(l.p.nome) : '<span class="chip c-orange">sem vínculo</span>'}</td><td>${chipSt(a.status)}</td><td class="num">${precoAnuncioHtml(a)}</td><td class="num">${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</td><td class="num">${a.frete_custo != null ? brl(a.frete_custo) : '—'}</td><td class="num">${l.mg ? brl(l.mg.custo) : '—'}</td><td class="num ${l.mg && l.mg.lucro < 0 ? 'neg' : ''}" title="${l.mg ? 'Lucro estimado por unidade: ' + brl(l.mg.lucro) : ''}">${l.mg ? pct(l.mg.margem) : '—'}</td><td class="num">${a.qtd ?? '—'}</td><td class="num ${diverge(l) ? 'neg' : ''}" title="${l.c && l.c.n > 1 ? 'Estoque compartilhado: os ' + l.c.n + ' anúncios ligados puxam do mesmo estoque' : ''}">${l.c ? l.site : '—'}</td>
+        <td class="nw">${mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlAnuncioStatus" data-item="${esc(a.item_id)}" data-to="${ativo ? 'paused' : 'active'}" title="${ativo ? 'Pausar' : 'Ativar'}${l.c && l.c.n > 1 ? ' os anúncios ligados deste produto' : ' anúncio'}" aria-label="${ativo ? 'Pausar anúncio' : 'Ativar anúncio'}" ${off}>${ic(ativo ? 'pause' : 'play', 18)}</button> ` : ''}${l.p && mexe ? `${DB.config.mlEstoqueAuto === false ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarUm" data-item="${esc(a.item_id)}" title="Enviar estoque ao ML" aria-label="Enviar estoque ao ML" ${off}>${ic('box', 18)}</button> ` : ''}<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarValor" data-item="${esc(a.item_id)}" title="Enviar valor de venda ao ML" aria-label="Enviar valor de venda ao ML" ${off}>${ic('cash', 18)}</button>` : ''}</td></tr>`; }).join('') : vazioLinha(12, 'Nenhum anúncio neste filtro.')}
+      </tbody></table></div><p class="hint" style="margin-top:6px">${plural(cont.ativos, 'anúncio ativo', 'anúncios ativos')} e ${cont.pausados} pausado(s). Clique numa linha para ver os detalhes. Preço (com promoção), taxa e frete vêm do ML e atualizam sozinhos. Anúncios do mesmo produto usam o mesmo estoque.</p>`;
   return `<div class="card side-card" style="grid-column:1/-1"><div class="side-head"><h2>Anúncios do ML e estoque</h2></div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-action="mlAnuncios" ${off}>Atualizar anúncios do ML</button>
-        <button class="btn btn-dark" data-action="mlEnviarEstoque" ${ML.anuncios?.length && !ML.ocupado ? '' : 'disabled'}>Enviar estoque de todos os anúncios ativos...</button></div>
-      <div class="auto-est"><label class="check" title="Com o site aberto, a cada minuto o estoque dos anúncios ativos segue o do site"><input type="checkbox" data-cfg-auto="1" ${DB.config.mlEstoqueAuto === false ? '' : 'checked'}> Estoque automático</label><span class="hint">reserva</span><input type="number" class="mg-in" data-mg-reserva="1" min="0" max="99" value="${Math.max(0, Math.floor(+DB.config.mlReserva || 0))}" title="Unidades que ficam fora do ML (para vendas físicas)"><button class="btn-link" data-action="mlLogEstoque">${esc(ML.autoEstoqueMsg || ((DB.config.mlEstoqueLog || [])[0] ? `Último envio automático: ${fdata(DB.config.mlEstoqueLog[0].d.slice(0, 10))} ${hhmm(DB.config.mlEstoqueLog[0].d)}` : 'Nenhum envio automático ainda'))} · ver histórico</button></div>
+      <div class="auto-est"><label class="check" title="Com o site aberto, a cada minuto o estoque dos anúncios ativos segue o do site"><input type="checkbox" data-cfg-auto="1" ${DB.config.mlEstoqueAuto === false ? '' : 'checked'}> Estoque automático</label><span class="hint">reserva</span><input type="number" class="mg-in" data-mg-reserva="1" min="0" max="99" value="${Math.max(0, Math.floor(+DB.config.mlReserva || 0))}" title="Unidades que ficam fora do ML (para vendas físicas)"><button class="btn-link" data-action="mlLogEstoque">${esc(ML.autoEstoqueMsg || ((DB.config.mlEstoqueLog || [])[0] ? `Último envio automático: ${fdata(DB.config.mlEstoqueLog[0].d.slice(0, 10))} ${hhmm(DB.config.mlEstoqueLog[0].d)}` : 'Nenhum envio automático ainda'))} · ver histórico</button>${DB.config.mlEstoqueAuto === false ? `<button class="btn btn-sm btn-dark" data-action="mlEnviarEstoque" ${ML.anuncios?.length && !ML.ocupado ? '' : 'disabled'}>Enviar estoque agora...</button>` : ''}<button class="btn-link" data-action="mlAnuncios" ${off} title="Os anúncios atualizam sozinhos a cada poucos minutos">${ML.anuncios?.length ? `atualizado ${hhmm(ML.anuncios.reduce((m, a) => (a.atualizado > m ? a.atualizado : m), ''))}` : 'carregar'} · atualizar agora</button></div>
       <div style="flex:1;min-width:220px;max-width:420px">${campoBusca('an-q', 'estoque.anQ', UI.estoque.anQ || '', 'Buscar anúncio por nome, SKU ou MLB...')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${filtro('ativos', 'Ativos')}${filtro('pausados', 'Pausados')}${filtro('divergentes', 'Divergentes')}${filtro('prejuizo', 'Prejuízo')}</div></div>
     ${ML.anunciosMsg ? `<p class="hint" style="margin:8px 0 0">${esc(ML.anunciosMsg)}</p>` : ''}${tabela}</div>`;
@@ -4226,7 +4384,7 @@ function vBaixas() {
   </tbody></table></div>
   ${sel ? `<div class="sub-title" style="margin-top:18px">${sel === '—' ? 'Sem data' : nomeMes(sel)}</div>
   <div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Tipo</th><th>Produto</th><th class="num">Qtd</th><th class="num">Custo</th><th>Motivo / registro</th><th></th></tr></thead><tbody>
-  ${linhas.map((g, k) => `<tr><td>${fdata(g.u.dVenda)}</td><td>${g.t === 'consumo' ? '<span class="chip c-blue">Consumo próprio</span>' : '<span class="chip c-orange">Baixa</span>'}</td><td>${esc(P[g.u.produto]?.nome || '—')}</td><td class="num">${g.ids.length}</td><td class="num">${brl(g.custo)}</td><td class="muted">${esc(g.u.baixaMotivo || VF[g.u.vendaFisica]?.pessoa || '')}</td><td><button class="btn btn-sm btn-soft" data-action="desfazerBaixa" data-ids="${g.ids.join(',')}" title="A unidade volta para À venda">Desfazer 1</button></td></tr>`).join('')}
+  ${linhas.map((g, k) => `<tr class="clic" data-action="editarProduto" data-id="${g.u.produto}" title="Abrir o produto"><td>${fdata(g.u.dVenda)}</td><td>${g.t === 'consumo' ? '<span class="chip c-blue">Consumo próprio</span>' : '<span class="chip c-orange">Baixa</span>'}</td><td>${esc(P[g.u.produto]?.nome || '—')}</td><td class="num">${g.ids.length}</td><td class="num">${brl(g.custo)}</td><td class="muted">${esc(g.u.baixaMotivo || VF[g.u.vendaFisica]?.pessoa || '')}</td><td><button class="btn btn-sm btn-soft" data-action="desfazerBaixa" data-ids="${g.ids.join(',')}" title="A unidade volta para À venda">Desfazer 1</button></td></tr>`).join('')}
   </tbody></table></div>` : ''}</div>`;
 }
 
@@ -4782,9 +4940,14 @@ const ACOES = {
     const U = UI.produtos, col = el.dataset.col;
     // primeiro clique: texto A→Z, números do maior para o menor (SKU do menor para o maior); segundo clique inverte
     if (U.ordem === col) U.dir = U.dir === 'asc' ? 'desc' : 'asc';
-    else { U.ordem = col; U.dir = ['disp', 'vend', 'custo', 'venda', 'margem'].includes(col) ? 'desc' : 'asc'; }
+    else { U.ordem = col; U.dir = ['disp', 'vend', 'custo', 'venda', 'margem', 'sep', 'fisico'].includes(col) ? 'desc' : 'asc'; }
     resetLimite(); render();
   },
+  prodKpi: el => { const U = UI.produtos; U.kpi = U.kpi === el.dataset.k ? 'todos' : el.dataset.k; if (['critica', 'abaixo', 'meta'].includes(U.kpi)) { U.ordem = 'margem'; U.dir = 'asc'; } else if (U.kpi === 'todos') { U.ordem = 'disp'; U.dir = 'desc'; } resetLimite(); render(); },
+  prodFiltro: () => modalFiltroProdutos(),
+  prodColunas: () => modalColunasProdutos(),
+  prodColunasPadrao: () => { try { localStorage.removeItem('bo_cols_produtos'); } catch (_) { /* sem cache */ } fecharModal(); render(); },
+  prodLimpaFiltro: el => { const U = UI.produtos, k = el.dataset.k; if (k === 'filtro' || k === 'tudo') U.filtro = 'todos'; if (k === 'cat' || k === 'tudo') U.cat = ''; if (k === 'fab' || k === 'tudo') U.fab = ''; if (k === 'tudo') fecharModal(); render(); },
   pinMenu: () => aplicarMenuFixado(!$('#sidebar').classList.contains('fixada'), true),
   set: el => {
     setPath(UI, el.dataset.path, el.dataset.value);
@@ -5195,6 +5358,8 @@ const ACOES = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dre-${UI.dre.ano}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
   mlCriarAnuncio: el => modalCriarAnuncio(el.dataset.id),
+  exportarBalanco: () => modalExportarBalanco(),
+  precosSimuladosML: () => modalPrecosSimuladosML(),
   limparSimulacoes: () => {
     let n = 0; for (const u of DB.estoque) if (u.status === 'avenda' && u.sim) { delete u.sim; n++; }
     try { aplicarAnuncios(); } catch (e) { /* sem anúncios carregados: alinha na próxima sincronização */ }
