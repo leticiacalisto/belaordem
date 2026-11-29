@@ -12,6 +12,16 @@ export const cors = {
   "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
 };
 
+// Respostas comprimidas (gzip) quando o navegador aceita: os dados da loja caem de ~1,3 MB para ~0,13 MB (menos tráfego no Supabase)
+export async function comprimir(req: Request, res: Response): Promise<Response> {
+  if (!/gzip/i.test(req.headers.get("accept-encoding") ?? "") || !res.body || res.headers.get("content-encoding")) return res;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length < 2048) return new Response(buf, { status: res.status, headers: res.headers });
+  const h = new Headers(res.headers);
+  h.set("content-encoding", "gzip"); h.delete("content-length"); h.set("vary", "Accept-Encoding, Origin");
+  return new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream("gzip")), { status: res.status, headers: h });
+}
+
 export const redirectUri = () =>
   `${Deno.env.get("SUPABASE_URL")}/functions/v1/ml-callback`;
 
@@ -171,6 +181,7 @@ export async function freteDe(token: string, shippingId: number) {
     envio_limite: limite,
     envio_tipo: ej?.logistic_type ?? ej?.logistic?.type ?? null,
     frete_em: new Date().toISOString(),
+    synced_at: new Date().toISOString(),   // o site pede ao servidor só os pedidos com synced_at novo
   };
 }
 

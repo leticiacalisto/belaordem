@@ -1,4 +1,4 @@
-import { autenticar, cors, db } from "../_shared/ml.ts";
+import { autenticar, comprimir, cors, db } from "../_shared/ml.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -8,7 +8,8 @@ const json = (body: unknown, status = 200) =>
 
 // GET  -> { dados, versao } (dados = null se ainda não existir)
 // PUT  -> { dados, versao_base }  grava só se versao_base for a versão atual (evita um aparelho apagar o outro)
-Deno.serve(async (req) => {
+Deno.serve(async (req) => comprimir(req, await atender(req)));
+async function atender(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const email = await autenticar(req);
   if (!email) return json({ error: "não autorizado" }, 401);
@@ -40,4 +41,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
-});
+}

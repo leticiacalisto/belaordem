@@ -1,4 +1,4 @@
-import { autenticar, cors, db, freteDe, getAccess, linhaPedido, urlConectar } from "../_shared/ml.ts";
+import { autenticar, comprimir, cors, db, freteDe, getAccess, linhaPedido, urlConectar } from "../_shared/ml.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -278,7 +278,7 @@ async function devolucoes(limite: number) {
           : !o.envio_status || Date.now() - Date.parse(o.date_created) > 30 * 86_400_000,
         sem_reclamacao: !c, consultado: new Date().toISOString(),
       };
-      const { error: e2 } = await db.from("ml_orders").update({ devolucao: dev }).eq("id", o.id);
+      const { error: e2 } = await db.from("ml_orders").update({ devolucao: dev, synced_at: new Date().toISOString() }).eq("id", o.id);
       if (e2) throw e2;
       feitos++;
     } catch (e) { erros.push(`${o.id}: ${(e as Error).message}`); }
@@ -492,7 +492,8 @@ async function agendado() {
   return out;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(async (req) => comprimir(req, await atender(req)));
+async function atender(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method === "POST") {
     const peek = await req.clone().json().catch(() => ({}));
@@ -550,6 +551,16 @@ Deno.serve(async (req) => {
       return json({ anuncios: data });
     }
     if (action === "estoque_ml") return json(await estoqueMl(Array.isArray(body.itens) ? body.itens : []));
+    // só os pedidos atualizados desde "desde" (com 3 min de folga para gravações em andamento); sem "desde", todos, em páginas
+    if (action === "list_desde") {
+      const desde = body.desde ? new Date(Date.parse(String(body.desde)) - 3 * 60_000).toISOString() : null;
+      const off = Number(body.offset) || 0;
+      let q = db.from("ml_orders").select("*").order("synced_at", { ascending: true }).range(off, off + 999);
+      if (desde) q = q.gt("synced_at", desde);
+      const { data, error } = await q;
+      if (error) throw error;
+      return json({ orders: data, ate: data?.length ? data[data.length - 1].synced_at : (body.desde ?? null), agora: new Date().toISOString() });
+    }
     if (action === "list") {
       const off = Number(body.offset) || 0, lim = Math.min(Number(body.limit) || 1000, 1000);
       const { data, error } = await db.from("ml_orders").select("*")
@@ -562,4 +573,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
-});
+}

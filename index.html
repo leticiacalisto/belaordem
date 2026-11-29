@@ -436,6 +436,7 @@ const ICON = {
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/>',
   store: '<path d="M4 9h16l-1.2-5H5.2zM5 9v11h14V9M9.5 20v-6h5v6"/>',
   clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h4"/>',
+  xicara: '<path d="M4 9h12v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z"/><path d="M16 11h1.5a2 2 0 0 1 0 4H16"/><path d="M8 3.5v2.5M12 3.5v2.5"/>',
   trend: '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -1900,13 +1901,27 @@ function vConfig() {
    ========================================================= */
 
 const ML = { status: null, pedidos: null, ocupado: false, progresso: '' };
-async function mlListarTudo() {            // a nuvem entrega até 1000 por vez
-  const todos = [];
-  for (let off = 0; ; off += 1000) {
-    const { orders } = await mlChamar('list', { limit: 1000, offset: off });
-    todos.push(...orders);
-    if (orders.length < 1000) return todos;
+/* Pedidos do ML guardados neste navegador (IndexedDB). Ao abrir, pede ao servidor só os que mudaram desde a última vez;
+   uma vez por dia recarrega tudo (os custos da fatura são gravados sem marcar a data). Economiza tráfego no Supabase. */
+async function mlListarTudo({ completo = false } = {}) {
+  let cache = completo ? null : await idb.get('pedidos'), ate = completo ? null : await idb.get('pedidosAte');
+  const cheio = await idb.get('pedidosCheioEm');
+  if (!Array.isArray(cache) || !cheio || Date.now() - Date.parse(cheio) > 24 * 3600e3) { cache = []; ate = null; }
+  const mapa = new Map(cache.map(o => [o.id, o]));
+  try {
+    for (let off = 0, k = 0; k < 20; k++, off += 1000) {
+      const r = await mlChamar('list_desde', { desde: ate, offset: ate ? 0 : off });
+      for (const o of r.orders || []) mapa.set(o.id, o);
+      if (ate) { if (r.ate) ate = r.ate; if ((r.orders || []).length < 1000) break; }
+      else if ((r.orders || []).length < 1000) { ate = r.ate || r.agora; break; }
+    }
+  } catch (e) {            // servidor ainda sem a ação nova: carrega tudo do jeito antigo
+    const todos = []; for (let off = 0; ; off += 1000) { const { orders } = await mlChamar('list', { limit: 1000, offset: off }); todos.push(...orders); if (orders.length < 1000) return todos; }
   }
+  const todos = [...mapa.values()].sort((a, b) => b.date_created.localeCompare(a.date_created));
+  ML.pedidosAte = ate;
+  idb.set('pedidos', todos); idb.set('pedidosAte', ate); if (!cache.length) idb.set('pedidosCheioEm', new Date().toISOString());
+  return todos;
 }
 
 async function mlChamar(action, extra = {}) {
@@ -2747,7 +2762,8 @@ async function mlPoll() {
       ML.syncEm = Date.now();
       try { await mlChamar('sync', { days: 1 }); await mlChamar('envios', { limite: 40, abertos: true }); } catch (_) { /* tenta na próxima */ }
     }
-    const { orders } = await mlChamar('list', { limit: 60, offset: 0 });
+    const rl = await mlChamar('list_desde', { desde: ML.pedidosAte || new Date(Date.now() - 3 * 864e5).toISOString() });
+    const orders = rl.orders || []; if (rl.ate) ML.pedidosAte = rl.ate;
     const conhecidos = new Map(ML.pedidos.map(o => [o.id, o]));
     const novos = new Set(); let mudou = false;
     for (const o of orders) {
@@ -2760,6 +2776,7 @@ async function mlPoll() {
       const f = alinharUnidadesML() + aplicarDevolucoesAuto();
       const n = mlNotificarPedidos(novos);
       const apF = aplicarAnuncios(); if (r.novas + r.vinc + r.novas_boni + f + n + apF.mudou) commit();
+      idb.set('pedidos', ML.pedidos); idb.set('pedidosAte', ML.pedidosAte);
       recalcPendencias();
       if (['hoje', 'estoque', 'produtos'].includes(UI.view)) render();
     }
@@ -3033,9 +3050,12 @@ async function mlAtualizar() {
    ========================================================= */
 let MODAL = null;
 const rodapePadrao = (txt = 'Salvar', esquerda = '') => `${esquerda}<button class="btn btn-soft" data-action="fecharModal">Cancelar</button><button class="btn btn-dark" data-action="confirmarModal">${txt}</button>`;
-function abrirModal({ titulo, corpo, rodape, largura = 560, onConfirm, classe = '', dados = {} }) {
+let PILHA_MODAL = [], MODAL_ALTEROU = false;
+function abrirModal({ titulo, corpo, rodape, largura = 560, onConfirm, classe = '', dados = {}, sobre = false }) {
+  const raiz = $('#modal-root');
+  if (sobre && MODAL && raiz.firstElementChild) { const el = raiz.firstElementChild; raiz.removeChild(el); PILHA_MODAL.push({ el, MODAL }); }
   MODAL = { onConfirm, ...dados };
-  $('#modal-root').innerHTML = `<div class="overlay" data-action="fundoModal"><div class="modal ${classe}" style="max-width:${largura}px" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+  raiz.innerHTML = `<div class="overlay" data-action="fundoModal"><div class="modal ${classe}" style="max-width:${largura}px" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
     <div class="modal-head"><h3>${titulo}</h3><button class="ghost-ic" data-action="fecharModal" aria-label="Fechar">${ic('x')}</button></div>
     <div class="modal-body">${corpo}</div><div class="modal-foot">${rodape ?? rodapePadrao()}</div></div></div>`;
   const first = $('#modal-root .modal-body input:not([type=radio]):not([type=checkbox]), #modal-root .modal-body select, #modal-root .modal-foot .btn-dark');
@@ -3076,7 +3096,16 @@ function modalHooks() {
     });
   }
 }
-function fecharModal() { $('#modal-root').innerHTML = ''; MODAL = null; }
+function fecharModal() {
+  const raiz = $('#modal-root');
+  if (PILHA_MODAL.length) {           // janela por cima: volta para a de baixo
+    const ant = PILHA_MODAL.pop(), alterou = MODAL_ALTEROU; MODAL_ALTEROU = false;
+    raiz.innerHTML = ''; raiz.appendChild(ant.el); MODAL = ant.MODAL;
+    if (alterou && MODAL.aoVoltar) MODAL.aoVoltar();
+    return;
+  }
+  raiz.innerHTML = ''; MODAL = null; MODAL_ALTEROU = false;
+}
 function confirmar(titulo, msg, onYes, { texto = 'Confirmar', perigo = false } = {}) {
   abrirModal({
     titulo, largura: 460, corpo: `<p class="muted" style="margin:4px 0 8px;line-height:1.55">${msg}</p>`,
@@ -3308,6 +3337,7 @@ function modalLote(lote, opc = {}) {
   <p class="hint" id="ml-lucro" style="margin:0">Lucro por unidade: <b class="${(lucro(i) ?? 0) < 0 ? 'neg' : ''}">${brl(lucro(i))}</b> · margem <b class="${(lucro(i) ?? 0) < 0 ? 'neg' : ''}">${pct(margem(i))}</b></p>
   ${trava ? '<p class="hint" style="margin:6px 0 0">Mudar V. Venda, taxa ou frete aqui é uma simulação: não vai para o ML e o campo deixa de ficar verde. Para valer no ML, use o botão de enviar valor.</p>' : ''}`;
   abrirModal({
+    sobre: !!opc.sobre,
     titulo: n > 1 ? `Editar lote (${n} unidades)` : 'Editar unidade', corpo, largura: 760,
     rodape: rodapePadrao('Salvar', `<button class="btn btn-sm btn-danger left" data-action="excluirLote">Excluir ${n > 1 ? 'lote' : 'unidade'}</button>`),
     dados: { lote },
@@ -3337,7 +3367,7 @@ function modalLote(lote, opc = {}) {
         marcarSimulacao(u, mudou);
       }
       commit('Alterações salvas');
-      if (opc.voltar) opc.voltar();
+      if (opc.voltar && !opc.sobre) opc.voltar();
     },
   });
 }
@@ -3856,7 +3886,8 @@ function modalProduto(id = null) {
   <div class="form-grid">${campo('pr-ncm', 'NCM', inputTxt('pr-ncm', p.ncm))}${campo('pr-ean', 'EAN', inputTxt('pr-ean', p.ean))}</div>
   <div class="form-grid">${campo('pr-eanalt', 'Outros EANs (separados por vírgula)', inputTxt('pr-eanalt', (p.eanAlt || []).join(', ')), 'full')}</div>
   ${st ? `<div class="stat-row"><div class="stat"><span>Disponível</span><b>${st.disp}</b></div><div class="stat"><span>Separado</span><b>${st.sep}</b></div><div class="stat"><span>Vendidos</span><b>${st.vend}</b></div><div class="stat"><span>Custo médio</span><b>${brl(st.cc ? st.sc / st.cc : null)}</b></div><div class="stat"><span>Margem média</span><b>${pct(st.cm ? st.sm / st.cm : null)}</b></div></div>` : ''}${id ? (u => u ? `<p class="hint" style="margin:6px 0">Última conferência: ${fdata(u.data)} · <b>${u.status}</b> (esperado ${u.esperado}, contado ${u.contado})</p>` : '')(ultimaConferenciaProduto(id)) : ''}${id ? analiseComprasHTML(id) : ''}`;
-  const esquerda = id ? (st.n ? `<span class="hint left">Tem ${st.n} unidades no histórico, por isso não pode ser excluído</span>` : `<button class="btn btn-sm btn-danger left" data-action="excluirProduto" data-id="${id}">Excluir produto</button>`) : '';
+  const consumo = id && st.disp > 0 ? `<button class="btn btn-sm btn-soft left" data-action="consumoProprio" data-id="${id}" title="Retirada para consumo próprio" aria-label="Retirada para consumo próprio">${ic('xicara', 16)}</button>` : '';
+  const esquerda = consumo + (id ? (st.n ? `<span class="hint left">Tem ${st.n} unidades no histórico, por isso não pode ser excluído</span>` : `<button class="btn btn-sm btn-danger left" data-action="excluirProduto" data-id="${id}">Excluir produto</button>`) : '');
   abrirModal({
     titulo: id ? 'Editar produto' : 'Novo produto', corpo, largura: 680, rodape: rodapePadrao('Salvar', esquerda),
     onConfirm: () => {
@@ -3869,6 +3900,7 @@ function modalProduto(id = null) {
       commit(id ? 'Produto atualizado' : 'Produto cadastrado');
     },
   });
+  if (id) MODAL.aoVoltar = () => modalProduto(id);
 }
 
 /* ---------- Venda física ---------- */
@@ -3990,6 +4022,7 @@ function modalFisica(id) {
       commit('Venda física atualizada');
     },
   });
+  MODAL.aoVoltar = () => modalFisica(id);   // editou uma unidade na janela de cima: atualiza a lista
 }
 
 /* ---------- Encomenda ---------- */
@@ -4153,7 +4186,7 @@ const ACOES = {
   privacidade: () => { PRIV.on = !PRIV.on; try { localStorage.setItem('bo_privacidade', PRIV.on ? '1' : '0'); } catch (e) { /* ok */ } aplicarPrivacidade(); toast(PRIV.on ? 'Valores ocultos' : 'Valores à mostra'); },
   fecharModal: () => fecharModal(),
   fundoModal: (el, e) => { if (e.target === el) fecharModal(); },
-  confirmarModal: () => { if (!MODAL?.onConfirm) return fecharModal(); const antes = MODAL; const r = MODAL.onConfirm(); if (r !== false && MODAL === antes) fecharModal(); },
+  confirmarModal: () => { if (!MODAL?.onConfirm) return fecharModal(); const antes = MODAL; const r = MODAL.onConfirm(); if (r !== false && MODAL === antes) { if (PILHA_MODAL.length) MODAL_ALTEROU = true; fecharModal(); } },
   novaVenda: () => modalVender(),
   novaCompra: () => modalCompra(),
   novoProduto: () => modalProduto(),
@@ -4187,6 +4220,28 @@ const ACOES = {
     if (tr) { tr.classList.remove('mc-pend'); tr.querySelector('.mc-prod').value = labelProduto(p); preencherLinhaCompra(tr); atualizarMargemCompra(tr); }
     const li = document.querySelector(`[data-semk="${el.dataset.k}"]`);
     if (li) li.innerHTML = `<span>✓ ${esc(it.nome)} → ${esc(p.nome)}</span><span class="chip c-green">vinculado pelo EAN</span>`;
+  },
+  /* Retirada para consumo próprio: sai do estoque (primeiro o que vence antes) para a baixa do mês "Consumo próprio",
+     venda R$ 0, sem taxa e frete, custo mantido (entra no DRE como consumo próprio, a custo) */
+  consumoProprio: el => {
+    const p = DB.produtos.find(x => x.id === el.dataset.id); if (!p) return;
+    const livres = unidadesDisponiveis(p.id); if (!livres.length) return toast('Sem unidade à venda deste produto.', true);
+    abrirModal({
+      sobre: true, titulo: 'Retirada para consumo próprio', largura: 460,
+      corpo: `<p style="margin:0 0 12px"><b>${esc(p.nome)}</b> sai do estoque e entra na baixa do mês como <b>consumo próprio</b>: venda R$ 0, sem taxa e frete, custo mantido.</p>${campo('cp-q', `Quantidade (${livres.length} à venda)`, `<input id="cp-q" type="number" min="1" max="${livres.length}" value="1">`)}`,
+      rodape: rodapePadrao('Confirmar retirada'),
+      onConfirm: () => {
+        const q = parseInt(val('cp-q'), 10);
+        if (!(q >= 1 && q <= livres.length)) return erro(`Informe de 1 a ${livres.length}.`);
+        const hoje = hojeISO(), nome = `Consumo próprio ${nomeMes(hoje.slice(0, 7))}`;
+        let vf = DB.vendasFisicas.find(v => v.tipo === 'consumo' && v.pessoa === nome);
+        if (!vf) { vf = { id: uid(), pessoa: nome, tipo: 'consumo', pago: 0, data: hoje }; DB.vendasFisicas.push(vf); }
+        const us = livres.slice(0, q);
+        venderUnidades(us, { venda: 0, data: hoje, vendaFisica: vf.id });
+        us.forEach(u => { u.taxa = 0; u.frete = 0; });
+        commit(`${plural(q, 'unidade retirada', 'unidades retiradas')} para consumo próprio (custo ${brl(sum(us, u => u.custo))})`);
+      },
+    });
   },
   confCopiar: async () => {
     const { linhas, difs } = MODAL.conf, txt = relatorioConferencia(linhas, difs);
@@ -4282,7 +4337,7 @@ const ACOES = {
   },
   editarItemFisica: el => {
     const g = FISICA_G?.id === el.dataset.vid ? FISICA_G.lista[+el.dataset.g] : null; if (!g) return;
-    modalLote({ it: g.it, ids: g.ids }, { voltar: () => modalFisica(el.dataset.vid) });
+    modalLote({ it: g.it, ids: g.ids }, { sobre: true });
   },
   devolverFisica: el => {
     const u = DB.estoque.find(i => i.id === el.dataset.uid);
