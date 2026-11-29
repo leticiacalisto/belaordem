@@ -400,6 +400,7 @@ tr.sub.dr{display:table-row}
 .kpis > .kpi .kpi-l::before, .hoje-grid > .kpi .kpi-l::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--af);margin-right:8px;vertical-align:middle;position:relative;top:-1px}
 .kpis > .kpi .kpi-v, .hoje-grid > .kpi .kpi-v{font-weight:600;margin-top:8px}
 .kpis > .kpi .kpi-s, .kpis > .kpi .hint, .hoje-grid > .kpi .hint{color:#6b6b76}
+.sim-tag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#fff4d2;color:#9a6b00;font-size:11px;vertical-align:1px}
 /* margem do estoque: abaixo da mínima / na meta */
 .summary .mg-metas{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .mg-in{width:58px;height:30px;border:1px solid var(--line);border-radius:7px;padding:0 6px;font:inherit;font-size:14px;text-align:right;background:#fff;outline:none}
@@ -1128,9 +1129,9 @@ function vEstoque() {
     sku: { rot: 'SKU', num: true, cel: i => cSku(i), ord: i => P[i.produto]?.sku ?? 1e9 },
     produto: { rot: 'Produto', cel: i => celulaProduto(i, P), ord: i => nome(i) },
     custo: { rot: 'Custo médio', num: true, cel: (i, g) => g?.mix?.custo > 1 ? `<td class="num" title="Custo médio das unidades deste produto em estoque (bonificação entra a R$ 0). Abra a janela do produto para ver o custo da nota de cada lote.">${brl(custoRef(i))}</td>` : `<td class="num" data-edit="custo" title="Custo médio do produto em estoque. Na nota desta unidade: ${brl(i.custo)}. Duplo clique edita o custo da nota.">${brl(custoRef(i))}</td>`, ord: i => custoRef(i) ?? -1 },
-    venda: { rot: 'V. Venda', num: true, cel: i => `<td data-edit="venda"${sincML(i) && !i.sim?.v ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.v ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.venda)}</td>`, ord: i => i.venda ?? -1 },
-    taxa: { rot: 'Taxa ML', num: true, cel: i => `<td data-edit="taxa"${sincML(i) && !i.sim?.t ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.t ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${pct(i.taxa)}</td>`, ord: i => i.taxa ?? -1 },
-    frete: { rot: 'Frete', num: true, cel: i => `<td data-edit="frete"${sincML(i) && !i.sim?.f ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.f ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.frete)}</td>`, ord: i => i.frete ?? -1 },
+    venda: { rot: 'V. Venda', num: true, cel: i => `<td data-edit="venda"${sincML(i) && !i.sim?.v ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.v ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.venda)}${i.sim?.v ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.venda ?? -1 },
+    taxa: { rot: 'Taxa ML', num: true, cel: i => `<td data-edit="taxa"${sincML(i) && !i.sim?.t ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.t ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${pct(i.taxa)}${i.sim?.t ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.taxa ?? -1 },
+    frete: { rot: 'Frete', num: true, cel: i => `<td data-edit="frete"${sincML(i) && !i.sim?.f ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.f ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.frete)}${i.sim?.f ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.frete ?? -1 },
     lucro: { rot: 'Lucro', num: true, cel: i => tdLucro(i), ord: i => lucro(i) ?? -1e9 },
     margem: { rot: 'Margem', num: true, cel: i => `<td class="num">${pct(margem(i))}</td>`, ord: i => margem(i) ?? -9 },
     anuncio: { rot: 'Anúncio ML', cel: i => `<td>${celAnuncio(i.produto)}</td>`, ord: i => rankAn(i.produto) },
@@ -1170,6 +1171,7 @@ function vEstoque() {
     ${vendidoTab ? select('estoque.mes', U.mes, [['', 'Todos os meses'], ...meses.map(m => [m, nomeMes(m)])], 'Mês da venda') : ''}
     <label class="check"><input type="checkbox" data-bind="estoque.agrupar" ${U.agrupar ? 'checked' : ''}> ${U.tab === 'avenda' ? 'Agrupar por SKU' : 'Agrupar unidades iguais'}</label>
     <button class="btn btn-sm btn-soft" style="margin-left:auto" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></div>
+  ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, marcado como "simulado" na tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. Enquanto estiver simulado, a margem aqui não é a do anúncio.</span><button class="btn btn-sm" data-action="limparSimulacoes">Voltar a seguir o ML</button></div>`; })()}
   <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, custoRef))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
   <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${rows.join('') || vazioLinha(nCols)}</tbody></table></div>
   ${botaoMais(grupos.length, 'estoque.limite', U.limite)}</div>`;
@@ -4913,6 +4915,11 @@ const ACOES = {
     const linhas = [['', ...keys.map(k => nomeMes(k)), `Total ${UI.dre.ano}`], ...L.filter(l => l[1]).map(([rot, fn, t = '']) => [rot, ...keys.map(k => f(fn(mm[k]), t)), f(fn(soma), t)])];
     const blob = new Blob(['\ufeff' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dre-${UI.dre.ano}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+  limparSimulacoes: () => {
+    let n = 0; for (const u of DB.estoque) if (u.status === 'avenda' && u.sim) { delete u.sim; n++; }
+    try { aplicarAnuncios(); } catch (e) { /* sem anúncios carregados: alinha na próxima sincronização */ }
+    commit(`${plural(n, 'unidade voltou', 'unidades voltaram')} a seguir o anúncio do ML`);
   },
   estoqueOrdenar: el => { const U = UI.estoque, c = el.dataset.col, o = U.ord[U.tab]; U.ord[U.tab] = { col: c, dir: o && o.col === c && o.dir === 'asc' ? 'desc' : 'asc' }; render(); },
   estoqueColunas: () => modalColunasEstoque(),
