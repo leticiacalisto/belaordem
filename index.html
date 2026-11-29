@@ -3837,13 +3837,13 @@ function modalConferencia() {
   const ps = P.filter(p => st[p.id].disp + st[p.id].sep > 0).sort((a, b) => (a.sku ?? 1e9) - (b.sku ?? 1e9));
   const esp = p => st[p.id].disp + st[p.id].sep;
   const linha = p => `<tr data-pid="${p.id}"><td class="num muted">${p.sku ?? '—'}</td><td class="prod"><div class="pn">${esc(p.nome)}</div><div class="hint">${esc(p.fabricante || '')}</div></td>
-    <td class="num"><b>${esp(p)}</b>${st[p.id].sep ? `<div class="hint">${st[p.id].sep} separado</div>` : ''}</td>
+    <td class="num"><b>${esp(p)}</b><div class="hint" style="white-space:nowrap">${st[p.id].sep ? `${st[p.id].disp} à venda + <b style="font-weight:500">${st[p.id].sep} vendido${st[p.id].sep > 1 ? 's' : ''}</b>` : 'todos à venda'}</div></td>
     <td><input class="cf-n" type="number" min="0" inputmode="numeric" value="${esc(prog[p.id] ?? '')}" style="width:78px" aria-label="Contado: ${esc(p.nome)}"></td>
     <td class="cf-s"></td><td><button class="btn btn-sm btn-soft cf-ok">Confere</button></td></tr>`;
   const hist = (DB.conferencias || []).slice(0, 5);
-  const corpo = `${hist.length ? `<div class="hint" style="margin:0 0 8px">Últimas conferências: ${hist.map(c => `${fdata(c.data)} <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span>`).join(' · ')}</div>` : ''}<p class="muted" style="margin:0 0 10px">Conte o que está na prateleira (inclui os separados: vendidos e ainda não enviados). Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
+  const corpo = `${hist.length ? `<div class="hint" style="margin:0 0 8px">Últimas conferências: ${hist.map(c => `${fdata(c.data)} <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span>`).join(' · ')}</div>` : ''}<p class="muted" style="margin:0 0 10px">Conte <b>tudo</b> o que está na prateleira, junto: o que está à venda e o que já foi vendido e ainda não foi enviado. A coluna "Na prateleira (total)" já soma os dois, e embaixo mostra quantos desse total já estão vendidos. Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
     <div class="toolbar"><span id="cf-prog" class="chip"></span></div>
-    <div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th class="num">Sistema</th><th>Contado</th><th></th><th></th></tr></thead><tbody id="cf-corpo">${ps.map(linha).join('')}</tbody></table></div>`;
+    <div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th class="num">Na prateleira (total)</th><th>Contado</th><th></th><th></th></tr></thead><tbody id="cf-corpo">${ps.map(linha).join('')}</tbody></table></div>`;
   const atualizar = () => {
     let feitos = 0, difs = 0;
     for (const tr of $$('#cf-corpo tr')) {
@@ -3931,7 +3931,7 @@ ${blocos.join('\n\n')}`;
 }
 function modalDivergencia(linhas, difs) {
   const corpo = `<div class="info">${linhas.length - difs.length} de ${linhas.length} produtos bateram. <b>${plural(difs.length, 'produto', 'produtos')} com diferença:</b></div>
-  <div class="table-wrap livre" style="margin-top:10px;max-height:40vh;overflow:auto"><table><thead><tr><th>Produto</th><th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead><tbody>
+  <div class="table-wrap livre" style="margin-top:10px;max-height:40vh;overflow:auto"><table><thead><tr><th>Produto</th><th class="num">Na prateleira (total)</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead><tbody>
   ${difs.map(({ p, n, d }) => `<tr><td>${esc(p.nome)}</td><td class="num">${n - d}</td><td class="num">${n}</td><td class="num ${d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`).join('')}
   </tbody></table></div>
   <p class="hint" style="margin-top:10px"><b>Copiar relatório para o Claude</b>: copia um texto com as compras, saídas, separados e devoluções de cada produto com diferença. Cole no chat do Claude e peça para achar o motivo. <b>Salvar como divergente</b> registra a conferência sem mexer no estoque. <b>Ajustar o estoque</b> dá baixa nas faltas (como "Ajuste de estoque") e lança as sobras como bonificação.</p>`;
