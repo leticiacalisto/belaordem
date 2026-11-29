@@ -144,3 +144,15 @@ create or replace function bo_aplicar_custos() returns int language sql as $$
   ) select count(*)::int from upd;
 $$;
 revoke execute on function bo_aplicar_custos() from public, anon, authenticated;
+
+-- Agendador confiável: o GitHub Actions rodava de ~6 em 6 horas (atrasa e pula). pg_cron chama a rotina de 5 em 5 minutos.
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+select cron.unschedule('ml-agendado') where exists (select 1 from cron.job where jobname = 'ml-agendado');
+select cron.schedule('ml-agendado', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://rjntddpjwqxxwmainogw.supabase.co/functions/v1/ml-sync',
+    headers := '{"content-type": "application/json"}'::jsonb,
+    body := '{"action": "agendado"}'::jsonb,
+    timeout_milliseconds := 120000);
+$$);

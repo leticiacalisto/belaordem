@@ -333,6 +333,7 @@ td.empty-cell{padding:40px;text-align:center;color:var(--faint);white-space:norm
 .notif-dot.alta{background:var(--red)}.notif-dot.media{background:var(--yel)}.notif-dot.ok{background:var(--grn)}
 .notif-vazio{padding:18px 16px;color:var(--faint)}
 .hoje-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.hoje-grid.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .hoje-delta{font-size:12px;margin-top:3px}.hoje-delta.up{color:var(--grn)}.hoje-delta.down{color:var(--red)}.hoje-delta.flat{color:var(--faint)}
 .fin-bars{display:grid;gap:6px;margin-top:10px}
 .fin-col{display:grid;min-width:0}
@@ -353,7 +354,7 @@ tr.sub.dr{display:table-row}
 .hoje-col .o{position:absolute;bottom:0;left:0;right:0;border-radius:4px 4px 0 0;background:#e3dbf8}
 .hoje-col.agora .b{background:var(--accent-ink)}
 .hoje-eixo{display:grid;grid-template-columns:repeat(24,1fr);gap:4px;font-size:10px;color:var(--faint);text-align:center;margin-top:4px}
-@media(max-width:760px){.hoje-grid{grid-template-columns:repeat(2,1fr)}.notif-panel{top:56px;right:12px}}
+@media(max-width:760px){.hoje-grid,.hoje-grid.k5{grid-template-columns:repeat(2,1fr)}.notif-panel{top:56px;right:12px}}
 </style>
 </head>
 <body>
@@ -1370,7 +1371,8 @@ function vFinanceiro() {
   return `<div class="page">${pageHead('Resumo financeiro', 'Como a loja está indo: vendas, lucro de verdade (depois de tudo), dinheiro a receber e estoque parado', `<button class="btn" data-action="go" data-view="dre">Ver DRE completo</button>`)}
   ${avisoCobr()}
   <div class="toolbar">${select('fin.periodo', U.periodo, opcoesPeriodo(m), 'Período')}</div>
-  <div class="card block" style="margin-bottom:22px"><div class="hoje-grid">
+  <div class="card block" style="margin-bottom:22px"><div class="hoje-grid${ML.pedidos?.length ? ' k5' : ''}">
+    ${ML.pedidos?.length ? (b => kpiFin('Vendas brutas ML', brl(b.v), `<div class="kpi-s">${plural(b.un, 'unidade', 'unidades')} · com canceladas e devoluções</div>`))(Object.values(brutasML(U.periodo, '')).reduce((t, y) => ({ v: t.v + y.v, un: t.un + y.un }), { v: 0, un: 0 })) : ''}
     ${kpiFin('Faturamento', brl(c.bruta), `<div class="kpi-s">${plural(x.un, 'unidade vendida', 'unidades vendidas')}</div>`)}
     ${kpiFin('Lucro bruto', brl(c.lb), `<div class="kpi-s">margem ${pct(c.bruta ? c.lb / c.bruta : null)} (depois de custo, tarifas e fretes)</div>`, c.lb < 0)}
     ${kpiFin('Despesas e cobranças', brl(c.despOp + c.imp), `<div class="kpi-s">${brl(x.mkt + x.outrasMl)} do ML · ${brl(x.despTot)} lançadas${c.imp ? ` · ${brl(c.imp)} impostos` : ''}</div>`)}
@@ -2469,7 +2471,7 @@ const notifs = () => DB.notificacoes || (DB.notificacoes = []);
 function notifAdd(tipo, texto, extra = {}) {
   const l = notifs();
   l.unshift({ id: uid(), quando: new Date().toISOString(), tipo, texto, lida: false, ...extra });
-  if (l.length > 300) l.length = 300;
+  if (l.length > 100) l.length = 100;
 }
 function pendencias() {
   const out = [], add = (nivel, titulo, detalhe, acao, botao) => out.push({ nivel, titulo, detalhe, acao, botao });
@@ -2535,18 +2537,16 @@ function recalcPendencias() {
   if (!$('#notif-panel').hidden) renderNotifPanel();
 }
 function atualizarBadgeNotif() {
-  const n = notifs().filter(x => !x.lida).length + (ML.pendCache?.length || 0), b = $('#notif-badge');
+  const n = notifs().filter(x => !x.lida).length, b = $('#notif-badge');
   if (!b) return;
   b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
   document.title = n ? `(${n}) Bela Ordem` : 'Bela Ordem';
 }
 function renderNotifPanel() {
-  const pend = ML.pendCache || [], ev = notifs().slice(0, 40), nl = notifs().filter(x => !x.lida).length;
+  const ev = notifs().slice(0, 40), nl = notifs().filter(x => !x.lida).length;
   const chipEv = x => x.tipo === 'venda' ? (x.lancado ? '<span class="chip c-green">Lançada no site</span>' : '<span class="chip c-orange">Precisa de revisão</span>')
     : x.tipo === 'cancelamento' ? `<span class="chip c-red">${x.devolvido ? 'Cancelada: estoque devolvido' : 'Cancelada'}</span>` : '';
   $('#notif-panel').innerHTML = `<div class="notif-head"><h3>Notificações</h3><div><button class="btn btn-sm btn-soft" data-action="notifLer" ${nl ? '' : 'disabled'}>Marcar como lidas</button> <button class="ghost-ic" data-action="notif" aria-label="Fechar">${ic('x')}</button></div></div>
-    <div class="notif-sec">Para resolver (${pend.length})</div>
-    ${pend.length ? pend.map(x => `<div class="notif-item"><span class="notif-dot ${x.nivel}"></span><div class="tx"><b>${esc(x.titulo)}</b><div class="hint">${esc(x.detalhe)}</div></div><button class="btn btn-sm btn-dark" data-action="notifAcao" data-acao="${esc(x.acao)}">${esc(x.botao)}</button></div>`).join('') : '<div class="notif-vazio">Nada pendente. Tudo em dia ✓</div>'}
     <div class="notif-sec">Mercado Livre e sistema</div>
     ${ev.length ? ev.map(x => `<div class="notif-item ${x.lida ? '' : 'nova'}"><span class="notif-dot ${x.tipo === 'venda' ? (x.lancado ? 'ok' : 'media') : x.tipo === 'cancelamento' ? 'alta' : ''}"></span><div class="tx"><div>${esc(x.texto)}</div>${chipEv(x)}<div class="dt">${dtBR(x.quando)}</div></div></div>`).join('') : '<div class="notif-vazio">As vendas novas do Mercado Livre aparecem aqui assim que chegam.</div>'}`;
 }
@@ -4937,6 +4937,8 @@ function sairDaConta() {
 async function iniciarApp() {
   carregar();
   await carregarNuvem();
+  // limpeza única das notificações antigas (pedido em 29/11/2026): o sino recomeça só com os avisos novos
+  if (!DB.config.notifLimpasEm) { DB.notificacoes = []; DB.config.notifLimpasEm = hojeISO(); salvar(); }
   // abrir o site de novo (computador ou celular) começa em Vendas do dia; atualizar a página (F5) continua onde estava
   const recarregou = (performance.getEntriesByType?.('navigation')?.[0]?.type || '') === 'reload';
   const hv = aliasView(location.hash.slice(1));
