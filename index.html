@@ -606,45 +606,39 @@ function salvar() {
   }
   agendarNuvem();
 }
-function commit(msg) { CUSTO_MEDIO = null; CUSTO_DIA = null; salvar(); render(); if (msg) toast(msg); try { agendarResumoEmpresa(); } catch (e) { /* ainda não carregou */ } }
+function commit(msg) { CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; salvar(); render(); if (msg) toast(msg); try { agendarResumoEmpresa(); } catch (e) { /* ainda não carregou */ } }
 
 /* ---------- cálculos (as fórmulas do Notion) ---------- */
 /* Custo usado em lucro, margem e custo das vendas: SEMPRE o custo médio do produto, das unidades que ainda estão em estoque
    (bonificação entra com custo 0 e baixa a média). Sem estoque: média da última compra (mesma data e NF, sem bonificação).
    O custo de cada unidade (o da nota) continua guardado e é usado só em compras e pagamentos a fornecedor. */
-let CUSTO_MEDIO = null;
-function mapaCustoMedio() {
-  if (CUSTO_MEDIO) return CUSTO_MEDIO;
-  const em = {}, ult = {};
+/* Custo médio sempre como se a venda saísse da COMPRA MAIS ANTIGA (PEPS), não importa qual unidade o site ligou à venda:
+   estoque num dia = compras recebidas até aquele dia, tirando as mais antigas na quantidade que já saiu antes dele.
+   Custo usado = média desse estoque (bonificação entra a R$ 0). Sem estoque: média da última compra (sem bonificação).
+   O custo da nota de cada unidade continua guardado e vale só para compras e pagamentos a fornecedor. */
+let CUSTO_MEDIO = null, CUSTO_DIA = null, CUSTO_BASE = null;
+function baseCusto() {
+  if (CUSTO_BASE) return CUSTO_BASE;
+  const por = {};
   for (const u of DB.estoque || []) {
-    if (u.custo == null || !u.produto) continue;
-    if ((u.unid || 0) > 0) { const e = em[u.produto] = em[u.produto] || { s: 0, n: 0 }; e.s += u.custo; e.n++; }
-    if (u.bonif || norm(u.fornecedor).startsWith('bonifica')) continue;
-    const c = ult[u.produto] = ult[u.produto] || { k: null, s: 0, n: 0 }, k = `${u.dCompra || '0000-00-00'}|${u.nf || ''}`;
-    if (c.k == null || k > c.k) { c.k = k; c.s = 0; c.n = 0; }
-    if (k === c.k) { c.s += u.custo; c.n++; }
+    if (!u.produto) continue;
+    const x = por[u.produto] = por[u.produto] || { compras: [], saidas: [] };
+    if (u.status === 'vendido' && u.dVenda) x.saidas.push(u.dVenda);
+    if (u.custo != null && u.status !== 'areceber') x.compras.push({ d: u.dCompra || '0000-00-00', k: `${u.dCompra || '0000-00-00'}|${u.nf || ''}`, c: u.custo, b: !!(u.bonif || norm(u.fornecedor).startsWith('bonifica')) });
   }
-  const m = {};
-  for (const [pid, c] of Object.entries(ult)) if (c.n) m[pid] = c.s / c.n;
-  for (const [pid, e] of Object.entries(em)) if (e.n) m[pid] = e.s / e.n;
-  return (CUSTO_MEDIO = m);
+  for (const x of Object.values(por)) { x.compras.sort((a, b) => a.k.localeCompare(b.k)); x.saidas.sort(); }
+  return (CUSTO_BASE = por);
 }
-function custoMedio(pid) { return mapaCustoMedio()[pid] ?? null; }
-/* Unidade vendida: custo médio do que estava em estoque NO DIA da venda (comprado até aquele dia e ainda não vendido antes dele,
-   contando a própria unidade). Assim o passado não muda quando entra compra nova. Sem estoque naquele dia: última compra até o dia. */
-let CUSTO_DIA = null;
-function custoNaData(pid, d) {
-  if (!CUSTO_DIA) { CUSTO_DIA = { k: {}, por: {} }; for (const u of DB.estoque || []) if (u.produto && u.custo != null) (CUSTO_DIA.por[u.produto] = CUSTO_DIA.por[u.produto] || []).push(u); }
-  const key = pid + '|' + d; if (key in CUSTO_DIA.k) return CUSTO_DIA.k[key];
-  const us = CUSTO_DIA.por[pid] || []; let s = 0, n = 0, uk = null, us_ = 0, un = 0;
-  for (const u of us) {
-    const dc = u.dCompra || '0000-00-00'; if (dc > d) continue;
-    if ((u.unid || 0) > 0 || (u.dVenda && u.dVenda >= d)) { s += u.custo; n++; }
-    if (u.bonif || norm(u.fornecedor).startsWith('bonifica')) continue;
-    const k = dc + '|' + (u.nf || ''); if (uk == null || k > uk) { uk = k; us_ = 0; un = 0; } if (k === uk) { us_ += u.custo; un++; }
-  }
-  return (CUSTO_DIA.k[key] = n ? s / n : un ? us_ / un : null);
+const mediaUltimaCompra = cs => { let k = null, s = 0, n = 0; for (const c of cs) { if (c.b) continue; if (k == null || c.k > k) { k = c.k; s = 0; n = 0; } if (c.k === k) { s += c.c; n++; } } return n ? s / n : null; };
+function custoPEPS(pid, d) {   // d = null: hoje (depois de todas as saídas)
+  const x = baseCusto()[pid]; if (!x) return null;
+  const cs = d ? x.compras.filter(c => c.d <= d) : x.compras;
+  const saiu = d ? x.saidas.filter(v => v < d).length : x.saidas.length;
+  const resto = cs.slice(saiu);
+  return resto.length ? resto.reduce((t, c) => t + c.c, 0) / resto.length : mediaUltimaCompra(cs);
 }
+function custoMedio(pid) { CUSTO_MEDIO = CUSTO_MEDIO || {}; return pid in CUSTO_MEDIO ? CUSTO_MEDIO[pid] : (CUSTO_MEDIO[pid] = custoPEPS(pid, null)); }
+function custoNaData(pid, d) { CUSTO_DIA = CUSTO_DIA || {}; const k = pid + '|' + d; return k in CUSTO_DIA ? CUSTO_DIA[k] : (CUSTO_DIA[k] = custoPEPS(pid, d)); }
 function custoRef(u) {
   if (!u) return null;
   const c = !u.produto ? null : (u.status === 'vendido' && u.dVenda) ? (custoNaData(u.produto, u.dVenda) ?? custoMedio(u.produto)) : custoMedio(u.produto);
@@ -713,6 +707,7 @@ function statsProdutos() {
     if (k === c.k) { c.s += u.custo; c.n++; }
   }
   for (const [pid, s] of Object.entries(m)) if (!(s.disp > 0) && ultima[pid]?.n) { s.sc = ultima[pid].s / ultima[pid].n; s.cc = 1; }
+  for (const [pid, s] of Object.entries(m)) { const c = custoMedio(pid); if (c != null) { s.sc = c; s.cc = 1; } }   // mesma regra do lucro (compra mais antiga sai primeiro)
   return m;
 }
 function statsVF() {
@@ -728,7 +723,7 @@ function statsVF() {
 function unidadesDisponiveis(produtoId) {
   return DB.estoque
     .filter(i => i.produto === produtoId && i.status === 'avenda')
-    .sort((a, b) => (a.validade || '9999').localeCompare(b.validade || '9999') || (a.dCompra || '').localeCompare(b.dCompra || ''));
+    .sort((a, b) => (a.dCompra || '').localeCompare(b.dCompra || '') || (a.validade || '9999').localeCompare(b.validade || '9999'));   // sai a compra mais antiga primeiro
 }
 function venderUnidades(us, { venda, taxa, frete, data, vendaFisica }) {
   for (const u of us) {
@@ -4433,7 +4428,7 @@ function fecharBusca() { const b = $('#busca-global'); b.value = ''; renderBusca
    ========================================================= */
 const VIEWS = { marketing: vMarketing, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, baixas: vBaixas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
 function render() {
-  CUSTO_MEDIO = null; CUSTO_DIA = null;
+  CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null;
   const a = document.activeElement;
   const id = a && a.id && $('#main').contains(a) ? a.id : null;
   let sel = null;
