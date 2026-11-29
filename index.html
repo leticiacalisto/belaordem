@@ -702,7 +702,7 @@ const UI = {
   fin: { periodo: hojeISO().slice(0, 7) },
   envios: { tab: 'hoje' },
   repor: { mostrar: false },
-  fluxo: { ano: hojeISO().slice(0, 4), tab: 'caixa', periodo: hojeISO().slice(0, 7), grupo: '' },
+  fluxo: { ano: hojeISO().slice(0, 4), tab: 'mes', periodo: hojeISO().slice(0, 7), grupo: '' },
   rev: { filtro: 'revisar', busca: '' },
   conc: { tab: 'pix', mes: '', fis: 'sem' },
   rent: { periodo: 'ano:' + hojeISO().slice(0, 4), q: '', ordem: 'lucro', dir: 'desc', soNeg: false },
@@ -1064,9 +1064,9 @@ function vEstoque() {
   const nCols = cols.length + 1;
   if (U.tab === 'anuncios') {
     if (!ML.anuncios && ML.status?.connected && !ML.carregandoAn) { ML.carregandoAn = true; mlCarregarAnuncios().then(() => { ML.carregandoAn = false; render(); }).catch(() => { ML.carregandoAn = false; }); }
-    return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}${kpiEstoque}${tabs('estoque.tab', U.tab, ABAS)}${cardAnuncios()}</div>`;
+    return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}${kpiEstoque}${tabs('estoque.tab', U.tab, ABAS)}${cardAnuncios()}</div>`;
   }
-  return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
+  return `<div class="page">${pageHead('Estoque', 'Cada linha é uma unidade (ou um lote de unidades iguais)', `<button class="btn" data-action="histConferencias">Histórico de conferências</button> <button class="btn" data-action="conferencia">Conferência de estoque</button> <button class="btn btn-dark" data-action="novaCompra">${ic('plus', 18)} Registrar compra</button>`)}
   ${kpiEstoque}
   ${tabs('estoque.tab', U.tab, ABAS)}
   <div class="toolbar">${campoBusca('est-q', 'estoque.q', U.q, 'Buscar produto, SKU, NF, cliente...')}
@@ -1282,7 +1282,16 @@ function vEncomendas() {
    Financeiro: a mesma conta alimenta Resumo, DRE, Fluxo de caixa e Lucro por produto
    ========================================================= */
 /* Contador, DAS e pró-labore são da empresa toda (não só da loja): ficam como categorias do EXTRATO (só caixa), não aqui, para não entrarem no DRE da loja */
-const CATEGORIAS_DESPESA = ['Embalagens e materiais', 'Software e assinaturas', 'Frete e correios (extra)', 'Marketing fora do ML', 'Outras'];
+const CAT_DAS = 'DAS / Simples Nacional';
+const CATEGORIAS_DESPESA = ['Contador', 'Etiquetas ML', 'Insumos e embalagens', 'Frete e correios (extra)', CAT_DAS, 'Impostos e taxas (prefeitura, estado)', 'Software e assinaturas', 'Marketing fora do ML', 'Outras'];
+const DICA_CAT = {
+  'Contador': 'Mensalidade do contador.', 'Etiquetas ML': 'Impressão de etiquetas do Mercado Livre (papel, serviço de impressão).',
+  'Insumos e embalagens': 'Caixas, plástico bolha, fita, sacolas: o que você compra para embalar (no ML ou fora).',
+  'Frete e correios (extra)': 'Uber, motoboy, Correios: entrega que não foi paga pelo ML.',
+  [CAT_DAS]: 'Guia do Simples Nacional. No DRE não entra de novo como despesa: ele é comparado com o imposto estimado (4% das vendas do ML).',
+  'Impostos e taxas (prefeitura, estado)': 'Alvará, taxa da prefeitura, diferencial de ICMS, guias do estado.',
+  'Software e assinaturas': 'Sistemas, aplicativos e assinaturas.', 'Marketing fora do ML': 'Anúncios e divulgação fora do Mercado Livre.', 'Outras': 'O que não se encaixa nas outras.',
+};
 const catsDespesa = () => [...new Set([...(DB.config.categoriasDespesa?.length ? DB.config.categoriasDespesa : CATEGORIAS_DESPESA), ...DB.despesas.map(d => d.categoria).filter(Boolean)])];
 /* Venda física pode ser venda de verdade, consumo próprio ou ajuste/perda de estoque (pelo nome ou pelo campo "tipo") */
 const CATEGORIAS_RECEITA = ['Venda fora da plataforma', 'Reembolso ou ressarcimento', 'Aporte (só entra no caixa)', 'Outras receitas'];
@@ -1299,7 +1308,7 @@ function canalUnidade(u, VFm) {
   if (u.vendaFisica) { const t = tipoVF(VFm[u.vendaFisica]); return t === 'venda' ? 'fisica' : t; }
   return 'ml';
 }
-const mesVazio = () => ({ dasPago: 0, extEtq: 0, extImp: 0, brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
+const mesVazio = () => ({ dasCaixa: 0, dasPago: 0, extEtq: 0, extImp: 0, brutaMl: 0, fatMl: 0, fatFis: 0, un: 0, taxas: 0, fretes: 0, cmv: 0, consumo: 0, ajuste: 0, mkt: 0, outrasMl: 0, desp: {}, despTot: 0, compras: 0, recebidoFis: 0, rec: 0, recCaixa: 0, imp: 0 });
 /* Alíquota do imposto estimado de um mês "AAAA-MM": o valor do próprio mês ou, se não tem, o último informado antes dele
    (config.impostoPorMes). Antes do primeiro mês informado vale o padrão (config.impostoPct, 4%). Mudar um mês não mexe nos anteriores. */
 function impostoPctMes(k) {
@@ -1319,6 +1328,10 @@ function finBase() {
   }
   for (const d of DB.despesas) {
     if (!d.data) continue;
+    if (d.categoria === CAT_DAS) {        // DAS vence no mês seguinte: é do imposto do mês anterior
+      const [a, mm] = d.data.slice(0, 7).split('-').map(Number), comp = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, '0')}`;
+      if (impostoPctMes(comp) > 0) { lin(comp).dasPago += d.valor || 0; lin(d.data.slice(0, 7)).dasCaixa += d.valor || 0; continue; }
+    }
     const x = lin(d.data.slice(0, 7)), c = d.categoria || 'Sem categoria';
     x.desp[c] = (x.desp[c] || 0) + (d.valor || 0); x.despTot += d.valor || 0;
   }
@@ -1343,6 +1356,8 @@ function finBase() {
     const x = lin(k);
     if (grp === 'etq') { if (!DB.despesas.some(d => (d.data || '').startsWith(k) && /etiqueta/i.test(d.categoria || ''))) x.extEtq += -mv.v; continue; }
     if (impostoPctMes(k) > 0 && /simples nacional|pgdas|\bdas\b/i.test(String(mv.t || mv.desc || mv.n || ''))) continue;
+    // o mês já tem contador/imposto lançado à mão: vale o lançado
+    if (DB.despesas.some(d => (d.data || '').startsWith(k) && /contador|imposto|taxa|das/i.test(d.categoria || ''))) continue;
     x.extImp += -mv.v;
   }
   // DAS pago: vence no dia 20 do mês seguinte, então o pagamento de um mês é do imposto do mês anterior
@@ -1848,8 +1863,42 @@ function vFluxo() {
   mktFin();
   const U = UI.fluxo, m = finBase(), nLanc = DB.despesas.length + (DB.receitas || []).length;
   return `<div class="page">${pageHead('Fluxo de caixa', 'Entradas, saídas e os lançamentos manuais (despesas e receitas) num lugar só', `${U.tab === 'caixa' && DB.extrato?.movs?.length ? '<button class="btn" data-action="revisarExtrato">Revisar extrato</button>' : ''}<button class="btn" data-action="novaReceita">${ic('plus', 18)} Nova receita</button><button class="btn btn-dark" data-action="novaDespesa">${ic('plus', 18)} Nova despesa</button>`)}
-  ${avisoCobr()}${tabs('fluxo.tab', U.tab, [['caixa', 'Caixa (Mercado Pago)'], ['mensal', 'Resultado por mês'], ['lancamentos', 'Lançamentos', nLanc]])}
-  ${U.tab === 'lancamentos' ? fluxoLancamentos(m) : U.tab === 'mensal' ? fluxoMensal(m) : fluxoCaixa()}</div>`;
+  ${avisoCobr()}${tabs('fluxo.tab', U.tab, [['mes', 'Mês'], ['lancamentos', 'Lançamentos', nLanc], ['mensal', 'Mês a mês'], ...(DB.extrato?.movs?.length ? [['caixa', `Extrato Mercado Pago (até ${fdata(DB.extrato.ate)})`]] : [])])}
+  ${U.tab === 'lancamentos' ? fluxoLancamentos(m) : U.tab === 'mensal' ? fluxoMensal(m) : U.tab === 'caixa' ? fluxoCaixa() : fluxoMes(m)}</div>`;
+}
+/* Mês: o que entrou, o que saiu e o que sobrou, cada linha dizendo de onde vem o número; botões para lançar despesa já na categoria */
+function fluxoMes(m) {
+  const U = UI.fluxo, k = /^\d{4}-\d{2}$/.test(U.periodo) ? U.periodo : hojeISO().slice(0, 7);
+  const meses = [...new Set([hojeISO().slice(0, 7), ...Object.keys(m)])].filter(x => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
+  const x = m[k] || mesVazio(), c = contasMes(x), mlLiq = x.fatMl - x.taxas - x.fretes;
+  const ent = [['Vendas do Mercado Livre', mlLiq, 'Vendas do mês, já sem tarifa, parcelamento e frete (o ML libera o dinheiro alguns dias depois).'],
+    ['Vendas físicas recebidas', x.recebidoFis, 'O que os clientes pagaram neste mês.'], ['Outras receitas', x.recCaixa, 'Lançadas à mão: reembolsos, aportes, vendas fora da plataforma.']];
+  const sai = [['Compras de mercadoria', x.compras, 'Notas de compra lançadas com data neste mês (bonificação não entra).'],
+    ...Object.entries(x.desp).sort((a, b) => b[1] - a[1]).map(([cat, v]) => [cat, v, DICA_CAT[cat] || 'Despesa lançada à mão.']),
+    ...(x.extEtq ? [['Etiquetas (do extrato do Mercado Pago)', x.extEtq, 'Veio dos extratos importados.']] : []),
+    ...(x.extImp ? [['Contador, impostos e taxas (do extrato do Mercado Pago)', x.extImp, 'Veio dos extratos importados.']] : []),
+    ['Cobranças do ML pagas por fora', x.mkt + x.outrasMl, 'Publicidade, Minha página, afiliados: vem da fatura do ML, não precisa lançar.'],
+    ...(c.imp || x.dasCaixa ? [[x.dasCaixa ? 'DAS pago (lançado)' : 'Imposto estimado (4% das vendas do ML)', x.dasCaixa || c.imp, x.dasCaixa ? 'Guia do Simples lançada neste mês.' : 'Estimativa até você lançar o DAS deste mês em "DAS / Simples Nacional".']] : [])];
+  const tE = sum(ent, l => l[1]), tS = sum(sai, l => l[1]), sobrou = tE - tS;
+  const linha = ([rot, v, dica]) => `<li title="${esc(dica)}"><span>${esc(rot)}<div class="hint" style="margin-top:2px">${esc(dica)}</div></span><b style="font-weight:500;white-space:nowrap">${brl(v)}</b></li>`;
+  const lanc = [...DB.despesas.map(d => ({ t: 'desp', d })), ...(DB.receitas || []).map(r => ({ t: 'rec', d: r }))].filter(l => (l.d.data || '').startsWith(k)).sort((a, b) => (b.d.data || '').localeCompare(a.d.data || ''));
+  return `<div class="toolbar">${select('fluxo.periodo', k, meses.map(mm => [mm, nomeMes(mm)]), 'Mês')}</div>
+  <div class="card block" style="margin-bottom:18px"><div class="hoje-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    ${kpiFin('Entrou', brl(tE), '<div class="kpi-s">vendas e receitas do mês</div>')}
+    ${kpiFin('Saiu', brl(tS), '<div class="kpi-s">compras, despesas, cobranças e impostos</div>')}
+    ${kpiFin('Sobrou no mês', brl(sobrou), `<div class="kpi-s">${sobrou < 0 ? 'saiu mais do que entrou' : 'entrou mais do que saiu'} (estimativa de caixa)</div>`, sobrou < 0)}
+  </div></div>
+  <div class="card block" style="margin-bottom:18px;padding:14px 18px"><div class="side-head" style="margin-bottom:8px"><h2>Lançar uma despesa</h2><span class="hint">escolha o tipo</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${catsDespesa().map(ct => `<button class="btn btn-sm btn-soft" data-action="novaDespesaCat" data-cat="${esc(ct)}" title="${esc(DICA_CAT[ct] || '')}">${ic('plus', 14)} ${esc(ct)}</button>`).join('')}<button class="btn btn-sm btn-soft" data-action="novaReceita">${ic('plus', 14)} Receita</button></div></div>
+  <div class="grid-side"><div>
+    <div class="card side-card"><div class="side-head"><h2>Entrou</h2><b>${brl(tE)}</b></div><ul class="mini-list">${ent.map(linha).join('')}</ul></div>
+    <div class="card side-card" style="margin-top:18px"><div class="side-head"><h2>Saiu</h2><b>${brl(tS)}</b></div><ul class="mini-list">${sai.filter(l => Math.abs(l[1]) > 0.004).map(linha).join('') || '<p class="empty-note">Nada neste mês</p>'}</ul></div>
+  </div><div>
+    <div class="card side-card"><div class="side-head"><h2>Lançado à mão em ${nomeMes(k)}</h2></div>
+      ${lanc.length ? `<ul class="mini-list">${lanc.map(({ t, d }) => `<li class="clic" data-action="${t === 'desp' ? 'editarDespesa' : 'editarReceita'}" data-id="${d.id}" style="cursor:pointer"><span>${esc(d.nome)}<div class="hint">${fdata(d.data)} · ${esc(d.categoria || 'Sem categoria')}</div></span><b style="font-weight:500" class="${t === 'desp' ? 'neg' : ''}">${t === 'desp' ? '−' : '+'}${brl(d.valor)}</b></li>`).join('')}</ul>` : '<p class="empty-note">Nada lançado neste mês. Use os botões acima.</p>'}
+    </div>
+    <p class="note">É uma estimativa do caixa pelo que está no site: vendas pela data da venda, compras pela data da nota, despesas pela data lançada. O lucro do mês (com custo das mercadorias vendidas) está no DRE.</p>
+  </div></div>`;
 }
 function fluxoMensal(m) {
   const U = UI.fluxo;
@@ -3852,7 +3901,7 @@ function modalConferencia() {
     <td><input class="cf-n" type="number" min="0" inputmode="numeric" value="${esc(prog[p.id] ?? '')}" style="width:78px" aria-label="Contado: ${esc(p.nome)}"></td>
     <td class="cf-s"></td><td><button class="btn btn-sm btn-soft cf-ok">Confere</button></td></tr>`;
   const hist = (DB.conferencias || []).slice(0, 5);
-  const corpo = `${hist.length ? `<div class="hint" style="margin:0 0 8px">Últimas conferências: ${hist.map(c => `${fdata(c.data)} <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span>`).join(' · ')}</div>` : ''}<p class="muted" style="margin:0 0 10px">Conte <b>tudo</b> o que está na prateleira, junto: o que está à venda e o que já foi vendido e ainda não foi enviado. A coluna "Na prateleira (total)" já soma os dois, e embaixo mostra quantos desse total já estão vendidos. Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
+  const corpo = `${hist.length ? `<div class="hint" style="margin:0 0 8px">Últimas conferências: ${hist.map(c => `${fdata(c.data)} <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span>`).join(' · ')} · <button class="btn-link" data-action="histConferencias">ver histórico</button></div>` : ''}<p class="muted" style="margin:0 0 10px">Conte <b>tudo</b> o que está na prateleira, junto: o que está à venda e o que já foi vendido e ainda não foi enviado. A coluna "Na prateleira (total)" já soma os dois, e embaixo mostra quantos desse total já estão vendidos. Aperte "Confere" quando bater ou digite a quantidade contada. O que você não preencher fica como está. O progresso fica salvo neste aparelho.</p>
     <div class="toolbar"><span id="cf-prog" class="chip"></span></div>
     <div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th class="num">Na prateleira (total)</th><th>Contado</th><th></th><th></th></tr></thead><tbody id="cf-corpo">${ps.map(linha).join('')}</tbody></table></div>`;
   const atualizar = () => {
@@ -3908,6 +3957,23 @@ function registrarConferencia(status, linhas) {
   DB.config.ultimaConferencia = hojeISO(); DB.config.ultimaConferenciaStatus = status;
   try { localStorage.removeItem(CONF_LS); } catch (_) { /* sem cache */ }
   recalcPendencias();
+}
+function modalHistConferencias() {
+  const l = DB.conferencias || [];
+  const corpo = l.length ? `<div class="table-wrap livre" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Data</th><th>Situação</th><th class="num">Produtos contados</th><th class="num">Com diferença</th><th class="num">Unidades na prateleira</th></tr></thead><tbody>
+    ${l.map(c => { const dif = c.itens.filter(i => i.contado !== i.esperado).length; return `<tr class="clic" data-action="detConferencia" data-id="${c.id}"><td>${fdata(c.data)}${c.quando ? ` <span class="muted">${new Date(c.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</td><td><span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span></td><td class="num">${c.itens.length}</td><td class="num">${dif || '—'}</td><td class="num">${sum(c.itens, i => i.contado)}</td></tr>`; }).join('')}
+    </tbody></table></div><p class="hint" style="margin-top:8px">Clique numa conferência para ver produto por produto quantas unidades havia naquele dia.</p>`
+    : '<p class="empty-note">Nenhuma conferência finalizada ainda.</p>';
+  abrirModal({ titulo: 'Histórico de conferências', corpo, largura: 760, rodape: '<button class="btn btn-dark" data-action="fecharModal">Fechar</button>' });
+}
+function modalDetConferencia(id) {
+  const c = (DB.conferencias || []).find(x => x.id === id); if (!c) return;
+  const P = mapaProdutos(), itens = [...c.itens].sort((a, b) => Math.abs(b.contado - b.esperado) - Math.abs(a.contado - a.esperado) || (P[a.pid]?.nome || '').localeCompare(P[b.pid]?.nome || ''));
+  const corpo = `<div class="info">${fdata(c.data)} · <span class="chip ${c.status === 'correta' ? 'c-green' : 'c-orange'}">${esc(c.status)}</span> · ${plural(c.itens.length, 'produto contado', 'produtos contados')} · ${sum(c.itens, i => i.contado)} unidades na prateleira</div>
+  <div class="table-wrap livre" style="margin-top:10px;max-height:58vh;overflow:auto"><table><thead><tr><th class="num">SKU</th><th>Produto</th><th class="num">Sistema esperava</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead><tbody>
+  ${itens.map(i => { const d = i.contado - i.esperado; return `<tr><td class="num muted">${P[i.pid]?.sku ?? '—'}</td><td>${esc(P[i.pid]?.nome || '(produto excluído)')}</td><td class="num">${i.esperado}</td><td class="num"><b style="font-weight:500">${i.contado}</b></td><td class="num ${d < 0 ? 'neg' : ''}">${d ? (d > 0 ? '+' : '') + d : '<span class="chip c-green">ok</span>'}</td></tr>`; }).join('')}
+  </tbody></table></div>`;
+  abrirModal({ sobre: true, titulo: `Conferência de ${fdata(c.data)}`, corpo, largura: 760, rodape: '<button class="btn btn-dark" data-action="fecharModal">Voltar</button>' });
 }
 function ultimaConferenciaProduto(pid) {
   for (const c of DB.conferencias || []) { const it = c.itens.find(i => i.pid === pid); if (it) return { ...it, data: c.data, status: it.contado === it.esperado ? 'correta' : 'divergente' }; }
@@ -4187,8 +4253,8 @@ function modalEncomenda(id = null) {
 }
 
 /* ---------- Despesa ---------- */
-function modalDespesa(id = null) {
-  const d = id ? DB.despesas.find(x => x.id === id) : { nome: '', valor: null, data: hojeISO() };
+function modalDespesa(id = null, catInicial = null) {
+  const d = id ? DB.despesas.find(x => x.id === id) : { nome: catInicial === CAT_DAS ? 'DAS' : catInicial && catInicial !== 'Outras' ? catInicial : '', valor: null, data: hojeISO(), categoria: catInicial };
   if (!d) return;
   abrirModal({
     titulo: id ? 'Editar despesa' : 'Nova despesa', largura: 520,
@@ -4511,6 +4577,7 @@ const ACOES = {
   editarEncomenda: el => modalEncomenda(el.dataset.id),
   excluirEncomenda: el => confirmar('Excluir encomenda', 'Excluir esta encomenda?', () => { DB.encomendas = DB.encomendas.filter(x => x.id !== el.dataset.id); commit('Encomenda excluída'); }, { texto: 'Excluir', perigo: true }),
   novaDespesa: () => modalDespesa(),
+  novaDespesaCat: el => modalDespesa(null, el.dataset.cat),
   novaReceita: () => modalReceita(),
   editarReceita: el => modalReceita(el.dataset.id),
   excluirReceita: el => confirmar('Excluir receita', 'Excluir esta receita?', () => { DB.receitas = DB.receitas.filter(x => x.id !== el.dataset.id); commit('Receita excluída'); }, { texto: 'Excluir', perigo: true }),
@@ -4712,6 +4779,8 @@ const ACOES = {
   },
   reporMostrar: () => { UI.repor.mostrar = !UI.repor.mostrar; render(); },
   conferencia: () => modalConferencia(),
+  histConferencias: () => modalHistConferencias(),
+  detConferencia: el => modalDetConferencia(el.dataset.id),
   mlVincular: () => modalVincularAnuncios(),
   mlMarcarBonif: () => $$('.ml-inc[data-bonif]').forEach(c => { c.checked = true; }),
   mlConectar: async () => {
