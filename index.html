@@ -2690,7 +2690,7 @@ function alinharUnidadesML() {
     const alvos = [];
     if (pedidoValido(o)) {
       const mk = multPedido(o), q = Math.max(1, Math.min(ativos.length, c.un * mk));
-      for (const u of ativos) alvos.push([u, { venda: r2(it.unit_price / mk), taxa: c.receita ? r5((c.tarifa + c.parcel) / c.receita) : 0, frete: r2(c.frete / q) }]);
+      for (const u of ativos) alvos.push([u, { venda: it.unit_price / mk, taxa: c.receita ? r5((c.tarifa + c.parcel) / c.receita) : 0, frete: r2(c.frete / q) }]);
     }
     // reembolsado sem o produto voltar: não entra receita; fica o custo do produto e o que o ML não devolveu (frete, tarifa)
     const resto = o.status === 'cancelled' ? Math.max(0, c.tarifa + c.parcel + c.frete) : 0;
