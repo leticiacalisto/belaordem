@@ -436,6 +436,7 @@ const ICON = {
   truck: '<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/>',
   store: '<path d="M4 9h16l-1.2-5H5.2zM5 9v11h14V9M9.5 20v-6h5v6"/>',
+  baixa: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M8.5 12.5h7"/>',
   clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h4"/>',
   xicara: '<path d="M4 9h12v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z"/><path d="M16 11h1.5a2 2 0 0 1 0 4H16"/><path d="M8 3.5v2.5M12 3.5v2.5"/>',
   trend: '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
@@ -680,6 +681,7 @@ function adicionarNaLista(lista, valor) {
    ========================================================= */
 const LIM = { estoque: 100, produtos: 150, compras: 60, vendas: 150 };
 const UI = {
+  baixas: { mes: '' },
   view: 'hoje',
   estoque: { ord: {}, tab: 'avenda', q: '', fornecedor: '', mes: '', agrupar: true, limite: LIM.estoque },
   produtos: { tab: 'tabela', q: '', filtro: 'todos', ordem: 'sku', dir: 'asc', limite: LIM.produtos },
@@ -775,7 +777,7 @@ const vazioLinha = (cols, msg = 'Nenhum item encontrado.') => `<tr><td class="em
    ========================================================= */
 const NAV = [
   { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Início', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck']] },
-  { sec: 'Vendas', itens: [['marketing', 'Marketing e custos ML', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['encomendas', 'Encomendas', 'clipboard']] },
+  { sec: 'Vendas', itens: [['marketing', 'Marketing e custos ML', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
   { sec: 'Financeiro', itens: [['financeiro', 'Resumo', 'pie'], ['dre', 'DRE', 'trend'], ['fluxo', 'Fluxo de caixa', 'wallet'], ['rentabilidade', 'Lucro por produto', 'bars'], ['conciliacao', 'Conciliação', 'clipboard'], ['empresa', 'DRE da empresa', 'ext']] },
 ];
 function renderNav() {
@@ -1192,15 +1194,15 @@ function vVendas() {
    ========================================================= */
 function vFisicas() {
   const U = UI.fisicas, sv = statsVF(), q = norm(U.q);
-  let lista = DB.vendasFisicas.map(v => ({ v, s: sv[v.id], status: statusPgto(v.pago, sv[v.id].venda) }));
-  const nPend = lista.filter(x => x.status !== 'Pago').length;
+  let lista = DB.vendasFisicas.filter(v => tipoVF(v) === 'venda').map(v => ({ v, s: sv[v.id], status: statusPgto(v.pago, sv[v.id].venda) }));
+  const nPend = lista.filter(x => x.status !== 'Pago').length, nTodas = lista.length;
   if (U.tab === 'pendentes') lista = lista.filter(x => x.status !== 'Pago');
   if (U.tab === 'pagas') lista = lista.filter(x => x.status === 'Pago');
   if (q) lista = lista.filter(x => norm(x.v.pessoa).includes(q));
   lista.sort((a, b) => (b.v.data || '').localeCompare(a.v.data || ''));
   const totV = sum(lista, x => x.s.venda), totP = sum(lista, x => x.v.pago);
   return `<div class="page">${pageHead('Vendas Físicas', 'Controle de vendas presenciais e pagamentos', `<button class="btn btn-dark" data-action="novaFisica">${ic('plus', 18)} Nova venda física</button>`)}
-  ${tabs('fisicas.tab', U.tab, [['pendentes', 'Pendentes', nPend], ['pagas', 'Pagas', DB.vendasFisicas.length - nPend], ['todas', 'Todas', DB.vendasFisicas.length]])}
+  ${tabs('fisicas.tab', U.tab, [['pendentes', 'Pendentes', nPend], ['pagas', 'Pagas', nTodas - nPend], ['todas', 'Todas', nTodas]])}
   <div class="toolbar">${campoBusca('fis-q', 'fisicas.q', U.q, 'Buscar cliente...')}</div>
   <div class="summary"><span>Vendido <b>${brl(totV)}</b></span><span>Recebido <b>${brl(totP)}</b></span>${(r => `<span>A receber <b style="color:${r > 0.005 ? 'var(--red)' : 'inherit'}">${brl(r)}</b></span>`)(DB.vendasFisicas.filter(v => tipoVF(v) === 'venda').reduce((t, v) => t + Math.max(0, (sv[v.id]?.venda || 0) - (v.pago || 0)), 0))}${(a => a > 0.005 ? `<span class="muted">Recebido a mais <b>${brl(a)}</b></span>` : '')(DB.vendasFisicas.reduce((t, v) => t + Math.max(0, (v.pago || 0) - (sv[v.id]?.venda || 0)), 0))}</div>
   <div class="table-wrap livre"><table><thead><tr><th>Cliente</th><th>Data</th><th class="num">Itens</th><th class="num">V. Venda</th><th class="num">Pago</th><th class="num">Pgto Pendente</th><th>Status pgto</th><th class="num">Custo</th><th class="num">Lucro</th><th></th></tr></thead><tbody>
@@ -3714,6 +3716,69 @@ function modalEditarCompra(chave) {
   });
 }
 
+/* ---------- Baixas: consumo próprio e baixas no estoque (vencido, avariado, perdido...). Não são vendas: venda R$ 0,
+   sem taxa e frete, custo mantido. Cada mês tem um registro "Consumo próprio <mês>" e "Baixa de estoque <mês>" ---------- */
+const MOTIVOS_BAIXA = ['Vencido', 'Avariado ou quebrado', 'Perdido ou extraviado', 'Amostra ou brinde', 'Diferença na contagem', 'Outro'];
+const selectMotivoBaixa = () => `<select id="rt-motivo">${MOTIVOS_BAIXA.map(m => `<option>${esc(m)}</option>`).join('')}</select>`;
+function registroBaixa(tipo, mes) {
+  const nome = `${tipo === 'consumo' ? 'Consumo próprio' : 'Baixa de estoque'} ${nomeMes(mes)}`;
+  let vf = DB.vendasFisicas.find(v => v.tipo === tipo && v.pessoa === nome);
+  if (!vf) { vf = { id: uid(), pessoa: nome, tipo, pago: 0, data: `${mes}-01` }; DB.vendasFisicas.push(vf); }
+  return vf;
+}
+function moverParaBaixa(us, tipo, motivo) {
+  const hoje = hojeISO();
+  for (const u of us) {
+    const d = u.status === 'vendido' && u.dVenda ? u.dVenda : hoje, vf = registroBaixa(tipo, d.slice(0, 7));
+    Object.assign(u, { status: 'vendido', unid: 0, dVenda: d, vendaFisica: vf.id, venda: 0, taxa: 0, frete: 0, mlPedido: null });
+    if (motivo) u.baixaMotivo = motivo; else delete u.baixaMotivo;
+    delete u.mlEst; delete u.mlPerdido;
+  }
+}
+function modalRetirada(pid, tipo) {
+  const p = DB.produtos.find(x => x.id === pid); if (!p) return;
+  const livres = unidadesDisponiveis(p.id); if (!livres.length) return toast('Sem unidade à venda deste produto.', true);
+  abrirModal({
+    sobre: true, titulo: tipo === 'consumo' ? 'Retirada para consumo próprio' : 'Baixa no estoque', largura: 480,
+    corpo: `<p style="margin:0 0 12px"><b>${esc(p.nome)}</b> sai do estoque (primeiro o que vence antes) e vai para <b>Baixas</b>${tipo === 'consumo' ? ' como consumo próprio' : ''}: venda R$ 0, sem taxa e frete, custo mantido.</p>
+      <div class="form-grid">${campo('cp-q', `Quantidade (${livres.length} à venda)`, `<input id="cp-q" type="number" min="1" max="${livres.length}" value="1">`)}${tipo === 'ajuste' ? campo('rt-motivo', 'Motivo', selectMotivoBaixa()) : ''}</div>`,
+    rodape: rodapePadrao(tipo === 'consumo' ? 'Confirmar retirada' : 'Confirmar baixa'),
+    onConfirm: () => {
+      const q = parseInt(val('cp-q'), 10);
+      if (!(q >= 1 && q <= livres.length)) return erro(`Informe de 1 a ${livres.length}.`);
+      const us = livres.slice(0, q);
+      moverParaBaixa(us, tipo, tipo === 'ajuste' ? val('rt-motivo') : null);
+      commit(`${plural(q, 'unidade', 'unidades')} para ${tipo === 'consumo' ? 'consumo próprio' : 'baixa no estoque'} (custo ${brl(sum(us, u => u.custo))}). Veja em Vendas → Baixas.`);
+    },
+  });
+}
+function vBaixas() {
+  const U = UI.baixas = UI.baixas || { mes: '' }, VF = mapaVF(), P = mapaProdutos();
+  const us = DB.estoque.filter(u => u.status === 'vendido' && u.vendaFisica && ['consumo', 'ajuste'].includes(tipoVF(VF[u.vendaFisica])));
+  const m = {};
+  for (const u of us) { const k = (u.dVenda || '').slice(0, 7) || '—', t = tipoVF(VF[u.vendaFisica]), x = m[k] = m[k] || { cn: 0, cc: 0, an: 0, ac: 0 }; if (t === 'consumo') { x.cn++; x.cc += u.custo || 0; } else { x.an++; x.ac += u.custo || 0; } }
+  const meses = Object.keys(m).sort().reverse(), tot = Object.values(m).reduce((t, x) => ({ c: t.c + x.cc, a: t.a + x.ac }), { c: 0, a: 0 });
+  const sel = U.mes && m[U.mes] ? U.mes : meses[0] || '';
+  const doMes = us.filter(u => (u.dVenda || '').startsWith(sel)), grupos = {};
+  for (const u of doMes) { const t = tipoVF(VF[u.vendaFisica]), k = `${t}|${u.produto}|${u.dVenda}|${u.baixaMotivo || ''}|${VF[u.vendaFisica]?.pessoa}`; (grupos[k] = grupos[k] || { t, u, ids: [], custo: 0 }); grupos[k].ids.push(u.id); grupos[k].custo += u.custo || 0; }
+  const linhas = Object.values(grupos).sort((a, b) => (b.u.dVenda || '').localeCompare(a.u.dVenda || ''));
+  return `<div class="page">${pageHead('Baixas', 'Consumo próprio e baixas no estoque (vencido, avariado, perdido...): o que saiu sem venda e o quanto isso tirou do caixa, a custo')}
+  <div class="card block" style="margin-bottom:22px"><div class="kpis">
+    <div class="kpi"><div class="kpi-l">Consumo próprio</div><div class="kpi-v">${brl(tot.c)}</div><div class="kpi-s">a custo, todo o período</div></div>
+    <div class="kpi"><div class="kpi-l">Baixas no estoque</div><div class="kpi-v">${brl(tot.a)}</div><div class="kpi-s">a custo, todo o período</div></div>
+    <div class="kpi"><div class="kpi-l">Déficit total</div><div class="kpi-v neg">${brl(tot.c + tot.a)}</div><div class="kpi-s">${plural(us.length, 'unidade', 'unidades')} sem venda</div></div>
+    <div class="kpi"><div class="kpi-l">Como lançar</div><div class="kpi-s" style="margin-top:6px">Na janela do produto (Produtos ou Estoque), botões <span style="display:inline-flex;vertical-align:-3px">${ic('xicara', 14)}</span> consumo e <span style="display:inline-flex;vertical-align:-3px">${ic('baixa', 14)}</span> baixa, no canto de baixo. Em Vendas Físicas, os mesmos botões em cada item.</div></div>
+  </div></div>
+  <div class="sub-title">Mês a mês</div>
+  <div class="table-wrap livre"><table><thead><tr><th>Mês</th><th class="num">Consumo próprio</th><th class="num">Baixas no estoque</th><th class="num">Déficit no caixa (a custo)</th></tr></thead><tbody>
+  ${meses.map(k => { const x = m[k]; return `<tr class="clic ${k === sel ? 'sel' : ''}" data-action="set" data-path="baixas.mes" data-value="${k}"><td>${k === '—' ? '—' : nomeMes(k)}</td><td class="num">${x.cn ? `${brl(x.cc)} <span class="muted">(${x.cn} un.)</span>` : '—'}</td><td class="num">${x.an ? `${brl(x.ac)} <span class="muted">(${x.an} un.)</span>` : '—'}</td><td class="num neg"><b style="font-weight:500">${brl(x.cc + x.ac)}</b></td></tr>`; }).join('') || vazioLinha(4, 'Nenhuma baixa ainda.')}
+  </tbody></table></div>
+  ${sel ? `<div class="sub-title" style="margin-top:18px">${sel === '—' ? 'Sem data' : nomeMes(sel)}</div>
+  <div class="table-wrap livre"><table><thead><tr><th>Data</th><th>Tipo</th><th>Produto</th><th class="num">Qtd</th><th class="num">Custo</th><th>Motivo / registro</th><th></th></tr></thead><tbody>
+  ${linhas.map((g, k) => `<tr><td>${fdata(g.u.dVenda)}</td><td>${g.t === 'consumo' ? '<span class="chip c-blue">Consumo próprio</span>' : '<span class="chip c-orange">Baixa</span>'}</td><td>${esc(P[g.u.produto]?.nome || '—')}</td><td class="num">${g.ids.length}</td><td class="num">${brl(g.custo)}</td><td class="muted">${esc(g.u.baixaMotivo || VF[g.u.vendaFisica]?.pessoa || '')}</td><td><button class="btn btn-sm btn-soft" data-action="desfazerBaixa" data-ids="${g.ids.join(',')}" title="A unidade volta para À venda">Desfazer 1</button></td></tr>`).join('')}
+  </tbody></table></div>` : ''}</div>`;
+}
+
 /* ---------- Produto ---------- */
 /* ---------- Conferência de estoque ---------- */
 const CONF_LS = 'bo_conf';
@@ -3907,7 +3972,7 @@ function modalProduto(id = null) {
   <div class="form-grid">${campo('pr-ncm', 'NCM', inputTxt('pr-ncm', p.ncm))}${campo('pr-ean', 'EAN', inputTxt('pr-ean', p.ean))}</div>
   <div class="form-grid">${campo('pr-eanalt', 'Outros EANs (separados por vírgula)', inputTxt('pr-eanalt', (p.eanAlt || []).join(', ')), 'full')}</div>
   ${st ? `<div class="stat-row"><div class="stat"><span>Disponível</span><b>${st.disp}</b></div><div class="stat"><span>Separado</span><b>${st.sep}</b></div><div class="stat"><span>Vendidos</span><b>${st.vend}</b></div><div class="stat"><span>Custo médio</span><b>${brl(st.cc ? st.sc / st.cc : null)}</b></div><div class="stat"><span>Margem média</span><b>${pct(st.cm ? st.sm / st.cm : null)}</b></div></div>` : ''}${id ? (u => u ? `<p class="hint" style="margin:6px 0">Última conferência: ${fdata(u.data)} · <b>${u.status}</b> (esperado ${u.esperado}, contado ${u.contado})</p>` : '')(ultimaConferenciaProduto(id)) : ''}${id ? analiseComprasHTML(id) : ''}`;
-  const consumo = id && st.disp > 0 ? `<button class="btn btn-sm btn-soft left" data-action="consumoProprio" data-id="${id}" title="Retirada para consumo próprio" aria-label="Retirada para consumo próprio">${ic('xicara', 16)}</button>` : '';
+  const consumo = id && st.disp > 0 ? `<button class="btn btn-sm btn-soft left" data-action="consumoProprio" data-id="${id}" title="Retirada para consumo próprio" aria-label="Retirada para consumo próprio">${ic('xicara', 16)}</button><button class="btn btn-sm btn-soft left" data-action="baixaEstoque" data-id="${id}" title="Baixa no estoque (vencido, avariado, perdido...)" aria-label="Baixa no estoque">${ic('baixa', 16)}</button>` : '';
   const esquerda = consumo + (id ? (st.n ? `<span class="hint left">Tem ${st.n} unidades no histórico, por isso não pode ser excluído</span>` : `<button class="btn btn-sm btn-danger left" data-action="excluirProduto" data-id="${id}">Excluir produto</button>`) : '');
   abrirModal({
     titulo: id ? 'Editar produto' : 'Novo produto', corpo, largura: 680, rodape: rodapePadrao('Salvar', esquerda),
@@ -4022,7 +4087,7 @@ function modalFisica(id) {
   ${pagamentosHTML(v)}
   <div class="sub-title">Itens vendidos (${itens.length})</div>
   <div class="lines"><table><thead><tr><th>Produto</th><th class="num">Qtd</th><th class="num">Preço un.</th><th class="num">Custo un.</th><th>Data</th><th></th></tr></thead><tbody>
-  ${Object.values(grupos).map((g, gi) => `<tr class="clic" data-action="editarItemFisica" data-vid="${id}" data-g="${gi}" title="Clique para editar o item"><td class="prod">${esc(P[g.it.produto]?.nome || '—')}</td><td class="num">${g.ids.length}</td><td class="num">${brl(g.it.venda)}</td><td class="num">${brl(g.it.custo)}</td><td class="muted">${fdata(g.it.dVenda)}</td><td><button class="btn btn-sm btn-soft" data-action="devolverFisica" data-id="${id}" data-uid="${g.ids[0]}">Devolver 1</button></td></tr>`).join('') || vazioLinha(6, 'Nenhum item vinculado.')}
+  ${Object.values(grupos).map((g, gi) => `<tr class="clic" data-action="editarItemFisica" data-vid="${id}" data-g="${gi}" title="Clique para editar o item"><td class="prod">${esc(P[g.it.produto]?.nome || '—')}</td><td class="num">${g.ids.length}</td><td class="num">${brl(g.it.venda)}</td><td class="num">${brl(g.it.custo)}</td><td class="muted">${fdata(g.it.dVenda)}</td><td style="white-space:nowrap"><button class="btn btn-sm btn-soft" data-action="devolverFisica" data-id="${id}" data-uid="${g.ids[0]}">Devolver 1</button> <button class="btn btn-sm btn-soft" data-action="vfParaBaixa" data-tipo="consumo" data-vid="${id}" data-g="${gi}" title="É consumo próprio: vai para Baixas" aria-label="Consumo próprio">${ic('xicara', 15)}</button> <button class="btn btn-sm btn-soft" data-action="vfParaBaixa" data-tipo="ajuste" data-vid="${id}" data-g="${gi}" title="É baixa no estoque (vencido, avariado, perdido...): vai para Baixas" aria-label="Baixa no estoque">${ic('baixa', 15)}</button></td></tr>`).join('') || vazioLinha(6, 'Nenhum item vinculado.')}
   </tbody></table></div>
   <div class="sub-title">Adicionar itens</div>
   <div class="lines"><table><thead><tr><th>Produto</th><th>Qtd</th><th>Preço un.</th><th></th></tr></thead><tbody id="fd-linhas">${linhaFisica()}</tbody></table></div>
@@ -4115,7 +4180,7 @@ function fecharBusca() { const b = $('#busca-global'); b.value = ''; renderBusca
 /* =========================================================
    Renderização e navegação
    ========================================================= */
-const VIEWS = { marketing: vMarketing, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
+const VIEWS = { marketing: vMarketing, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, baixas: vBaixas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
 function render() {
   const a = document.activeElement;
   const id = a && a.id && $('#main').contains(a) ? a.id : null;
@@ -4244,25 +4309,27 @@ const ACOES = {
   },
   /* Retirada para consumo próprio: sai do estoque (primeiro o que vence antes) para a baixa do mês "Consumo próprio",
      venda R$ 0, sem taxa e frete, custo mantido (entra no DRE como consumo próprio, a custo) */
-  consumoProprio: el => {
-    const p = DB.produtos.find(x => x.id === el.dataset.id); if (!p) return;
-    const livres = unidadesDisponiveis(p.id); if (!livres.length) return toast('Sem unidade à venda deste produto.', true);
+  consumoProprio: el => modalRetirada(el.dataset.id, 'consumo'),
+  baixaEstoque: el => modalRetirada(el.dataset.id, 'ajuste'),
+  vfParaBaixa: el => {
+    const g = FISICA_G?.id === el.dataset.vid ? FISICA_G.lista[+el.dataset.g] : null; if (!g) return;
+    const tipo = el.dataset.tipo, P = mapaProdutos(), us = DB.estoque.filter(u => g.ids.includes(u.id));
     abrirModal({
-      sobre: true, titulo: 'Retirada para consumo próprio', largura: 460,
-      corpo: `<p style="margin:0 0 12px"><b>${esc(p.nome)}</b> sai do estoque e entra na baixa do mês como <b>consumo próprio</b>: venda R$ 0, sem taxa e frete, custo mantido.</p>${campo('cp-q', `Quantidade (${livres.length} à venda)`, `<input id="cp-q" type="number" min="1" max="${livres.length}" value="1">`)}`,
-      rodape: rodapePadrao('Confirmar retirada'),
+      sobre: true, titulo: tipo === 'consumo' ? 'É consumo próprio' : 'É baixa no estoque', largura: 480,
+      corpo: `<p style="margin:0 0 12px"><b>${plural(us.length, 'unidade', 'unidades')} de ${esc(P[g.it.produto]?.nome || '')}</b> saem de Vendas Físicas e vão para <b>Baixas</b>, como ${tipo === 'consumo' ? 'consumo próprio' : 'baixa no estoque'}: venda R$ 0, sem taxa e frete, custo mantido (${brl(sum(us, u => u.custo))}).</p>${tipo === 'ajuste' ? campo('rt-motivo', 'Motivo', selectMotivoBaixa()) : ''}`,
+      rodape: rodapePadrao('Mover para Baixas'),
       onConfirm: () => {
-        const q = parseInt(val('cp-q'), 10);
-        if (!(q >= 1 && q <= livres.length)) return erro(`Informe de 1 a ${livres.length}.`);
-        const hoje = hojeISO(), nome = `Consumo próprio ${nomeMes(hoje.slice(0, 7))}`;
-        let vf = DB.vendasFisicas.find(v => v.tipo === 'consumo' && v.pessoa === nome);
-        if (!vf) { vf = { id: uid(), pessoa: nome, tipo: 'consumo', pago: 0, data: hoje }; DB.vendasFisicas.push(vf); }
-        const us = livres.slice(0, q);
-        venderUnidades(us, { venda: 0, data: hoje, vendaFisica: vf.id });
-        us.forEach(u => { u.taxa = 0; u.frete = 0; });
-        commit(`${plural(q, 'unidade retirada', 'unidades retiradas')} para consumo próprio (custo ${brl(sum(us, u => u.custo))})`);
+        moverParaBaixa(us, tipo, tipo === 'ajuste' ? val('rt-motivo') : null);
+        PILHA_MODAL = []; fecharModal();
+        commit(`${plural(us.length, 'unidade movida', 'unidades movidas')} para Baixas`);
+        go('baixas');
+        return false;
       },
     });
+  },
+  desfazerBaixa: el => {
+    const u = DB.estoque.find(x => x.id === el.dataset.ids.split(',')[0]); if (!u) return;
+    confirmar('Desfazer baixa', 'A unidade volta para o estoque como "À venda".', () => { devolverUnidades([u]); delete u.baixaMotivo; commit('1 unidade voltou ao estoque'); }, { texto: 'Desfazer' });
   },
   confCopiar: async () => {
     const { linhas, difs } = MODAL.conf, txt = relatorioConferencia(linhas, difs);
