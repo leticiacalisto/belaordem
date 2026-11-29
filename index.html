@@ -616,7 +616,7 @@ function statsProdutos() {
      Sem estoque: custo da última compra (mesma data e NF), em vez da média da vida toda. */
   const ultima = {};
   for (const u of DB.estoque) {
-    if (!m[u.produto] || u.custo == null || norm(u.fornecedor).startsWith('bonifica')) continue;
+    if (!m[u.produto] || u.custo == null || u.bonif || norm(u.fornecedor).startsWith('bonifica')) continue;
     const c = ultima[u.produto] = ultima[u.produto] || { k: null, s: 0, n: 0 };
     const k = `${u.dCompra || '0000-00-00'}|${u.nf || ''}`;   // sem data conta como a mais antiga
     if (c.k == null || k > c.k) { c.k = k; c.s = 0; c.n = 0; }
@@ -3456,6 +3456,7 @@ function linhaCompra(p = null) {
   <td class="num mc-mrs faint">—</td><td class="num mc-mpc faint">—</td>
   <td><input class="mc-lote" placeholder="Lote" aria-label="Lote" style="min-width:90px"></td>
   <td><input class="mc-val" type="date" aria-label="Validade" style="min-width:140px"></td>
+  <td style="text-align:center"><input type="checkbox" class="mc-bonif" title="Bonificação: veio na nota, mas não foi cobrado. O custo vira R$ 0" aria-label="Bonificação"></td>
   <td><button class="ghost-ic" data-action="removerLinha" aria-label="Remover linha">${ic('x', 16)}</button></td></tr>`;
 }
 /* margem da linha = venda − taxa ML − frete − custo (mesma fórmula do lucro das vendas) */
@@ -3505,11 +3506,11 @@ function lerNFe(texto) {
   const ide = inf.getElementsByTagNameNS('*', 'ide')[0], emit = inf.getElementsByTagNameNS('*', 'emit')[0];
   const itens = [...inf.getElementsByTagNameNS('*', 'det')].flatMap(det => {
     const pr = det.getElementsByTagNameNS('*', 'prod')[0];
-    const qtd = n(pr, 'qCom') || 1;
+    const qtd = n(pr, 'qCom') || 1, cfop = t(pr, 'CFOP');
     const total = n(pr, 'vProd') + n(pr, 'vFrete') + n(pr, 'vSeg') + n(pr, 'vOutro') - n(pr, 'vDesc');
     const ean = [t(pr, 'cEAN'), t(pr, 'cEANTrib')].find(x => /^\d{8,14}$/.test(x)) || '';
     const sl = separarLote(t(pr, 'xProd'));
-    const base = { nome: sl.nome, ean, ncm: t(pr, 'NCM'), custo: total / qtd, valorUn: (n(pr, 'vProd') - n(pr, 'vDesc')) / qtd };
+    const base = { bonif: /^[56]910$/.test(cfop), nome: sl.nome, ean, ncm: t(pr, 'NCM'), custo: total / qtd, valorUn: (n(pr, 'vProd') - n(pr, 'vDesc')) / qtd };
     // rastreabilidade (<rastro>): número do lote e validade; uma nota pode ter vários lotes no mesmo item
     const rastros = [...det.getElementsByTagNameNS('*', 'rastro')].map(r => ({ lote: t(r, 'nLote') || null, q: n(r, 'qLote'), validade: t(r, 'dVal') || null }));
     if (rastros.length > 1 && Math.abs(rastros.reduce((a, r) => a + r.q, 0) - qtd) < 0.5) {
@@ -3555,6 +3556,7 @@ function importarNFe(texto) {
     tr.querySelector('.mc-custo').value = fmtIn(Math.round(it.custo * 100) / 100);
     if (it.validade) tr.querySelector('.mc-val').value = it.validade;
     if (it.lote) tr.querySelector('.mc-lote').value = it.lote;
+    if (it.bonif) { const cb = tr.querySelector('.mc-bonif'); cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); }
     if (prod) { tr.querySelector('.mc-prod').value = labelProduto(prod); preencherLinhaCompra(tr); }
     else { tr.classList.add('mc-pend'); tr.querySelector('.mc-prod').placeholder = it.nome; sem.push({ ...it, linha: i }); }
   });
@@ -3685,7 +3687,7 @@ function modalNotasCompra(arquivos) {
           if (!it.prod) continue;
           const ult = DB.estoque.filter(i => i.produto === it.prod.id).sort((a, b) => (b.dCompra || '').localeCompare(a.dCompra || ''))[0];
           for (let j = 0; j < (it.falta ?? it.qtd); j++) {   // nota pela metade: só as unidades que faltam
-            DB.estoque.push({ id: uid(), produto: it.prod.id, custo: Math.round(it.custo * 100) / 100, venda: ult?.venda ?? null, taxa: ult?.taxa ?? DB.config.taxaPadrao, frete: ult?.frete ?? null,
+            DB.estoque.push({ id: uid(), produto: it.prod.id, custo: it.bonif ? 0 : Math.round(it.custo * 100) / 100, ...(it.bonif ? { bonif: true, custoNota: Math.round(it.custo * 100) / 100 } : {}), venda: ult?.venda ?? null, taxa: ult?.taxa ?? DB.config.taxaPadrao, frete: ult?.frete ?? null,
               status: 'avenda', unid: 1, dVenda: null, validade: it.validade, lote: it.lote || null, fornecedor: n.forn, nf: n.nfe.nf || null, nfCompra: n.nfe.chave || null, vendaFisica: null, dCompra: n.nfe.data || hojeISO() });
             un++;
           }
@@ -3704,7 +3706,7 @@ function modalCompra({ produtoId = null, fornecedor = '', nf = '', data = '' } =
     ${campo('mc-nf', 'Nota fiscal', inputTxt('mc-nf', nf))}
     ${campo('mc-data', 'Data da compra', inputData('mc-data', data || hojeISO()))}
   </div>
-  <div class="lines"><table><thead><tr><th>Produto</th><th>Qtd</th><th>Custo un.</th><th>Venda un.</th><th>Taxa ML %</th><th>Frete un.</th><th class="num">Margem R$</th><th class="num">Margem %</th><th>Lote</th><th>Validade</th><th></th></tr></thead><tbody id="mc-linhas">${linhaCompra(p)}</tbody></table></div>
+  <div class="lines"><table><thead><tr><th>Produto</th><th>Qtd</th><th>Custo un.</th><th>Venda un.</th><th>Taxa ML %</th><th>Frete un.</th><th class="num">Margem R$</th><th class="num">Margem %</th><th>Lote</th><th>Validade</th><th title="Veio na nota, mas não foi cobrado: custo R$ 0">Bonif.</th><th></th></tr></thead><tbody id="mc-linhas">${linhaCompra(p)}</tbody></table></div>
   <div id="mc-aviso"></div>
   <button class="btn btn-sm btn-soft" data-action="addLinhaCompra">${ic('plus', 16)} Adicionar produto</button>
   <p class="hint">Ao escolher um produto, custo, venda e frete são preenchidos com os valores da última compra. Produto novo? Cadastre antes em Produtos → Novo produto.</p>
@@ -3724,7 +3726,8 @@ function modalCompra({ produtoId = null, fornecedor = '', nf = '', data = '' } =
         if (!(qtd >= 1)) return erro(`Linha ${k + 1}: quantidade inválida.`);
         const nums = ['.mc-custo', '.mc-venda', '.mc-taxa', '.mc-frete'].map(c => parseNum(tr.querySelector(c).value));
         if (nums.some(Number.isNaN)) return erro(`Linha ${k + 1}: confira os valores.`);
-        novos.push({ prod, qtd, custo: nums[0], venda: nums[1], taxa: nums[2] == null ? null : nums[2] / 100, frete: nums[3], validade: tr.querySelector('.mc-val').value || null, lote: tr.querySelector('.mc-lote').value.trim() || null });
+        const bonif = !!tr.querySelector('.mc-bonif')?.checked, custoNota = bonif ? parseNum(tr.querySelector('.mc-custo').dataset.nota || '') : null;
+        novos.push({ prod, qtd, bonif, custoNota: Number.isNaN(custoNota) ? null : custoNota, custo: bonif ? 0 : nums[0], venda: nums[1], taxa: nums[2] == null ? null : nums[2] / 100, frete: nums[3], validade: tr.querySelector('.mc-val').value || null, lote: tr.querySelector('.mc-lote').value.trim() || null });
       }
       if (!novos.length) return erro('Adicione pelo menos um produto.');
       const forn = val('mc-forn') || null, nfv = val('mc-nf') || null, dc = val('mc-data') || hojeISO();
@@ -3732,7 +3735,7 @@ function modalCompra({ produtoId = null, fornecedor = '', nf = '', data = '' } =
       let total = 0;
       for (const x of novos) {
         for (let j = 0; j < x.qtd; j++) {
-          DB.estoque.push({ id: uid(), produto: x.prod.id, custo: x.custo, venda: x.venda, taxa: x.taxa, frete: x.frete, status: 'avenda', unid: 1, dVenda: null, validade: x.validade, lote: x.lote, fornecedor: forn, nf: nfv, vendaFisica: null, dCompra: dc });
+          DB.estoque.push({ id: uid(), produto: x.prod.id, custo: x.custo, venda: x.venda, taxa: x.taxa, frete: x.frete, status: 'avenda', unid: 1, dVenda: null, validade: x.validade, lote: x.lote, fornecedor: forn, nf: nfv, vendaFisica: null, dCompra: dc, ...(x.bonif ? { bonif: true, custoNota: x.custoNota } : {}) });
           total++;
         }
       }
@@ -4777,6 +4780,12 @@ document.addEventListener('input', e => {
   if (el.classList.contains('vf-prod')) preencherLinhaFisica(el.closest('tr'));
 });
 document.addEventListener('change', e => {
+  if (e.target.classList?.contains('mc-bonif')) {
+    const tr = e.target.closest('tr'), c = tr.querySelector('.mc-custo');
+    if (e.target.checked) { c.dataset.nota = c.value; c.value = '0'; c.readOnly = true; c.title = `Bonificação: na nota ${c.dataset.nota || '—'}`; }
+    else { c.value = c.dataset.nota ?? c.value; c.readOnly = false; c.title = ''; }
+    atualizarMargemCompra(tr);
+  }
   const el = e.target;
   if (el.dataset.bind && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
     setPath(UI, el.dataset.bind, el.type === 'checkbox' ? el.checked : el.value);
