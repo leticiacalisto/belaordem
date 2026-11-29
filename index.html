@@ -2564,6 +2564,7 @@ function pendencias() {
   if (ML.pendMl?.perguntas > 0) add('alta', `${plural(ML.pendMl.perguntas, 'pergunta sem resposta', 'perguntas sem resposta')} no ML`, 'Responder rápido ajuda a vender e a manter a reputação.', 'url:https://www.mercadolivre.com.br/perguntas/vendedor', 'Responder');
   if (ML.pendMl?.reclamacoes > 0) add('alta', `${plural(ML.pendMl.reclamacoes, 'reclamação aberta', 'reclamações abertas')} no ML`, 'Reclamação aberta afeta a reputação se passar do prazo.', 'url:https://www.mercadolivre.com.br/vendas/reclamacoes', 'Ver no ML');
   { const prej = new Set(); DB.estoque.forEach(u => { if (u.status === 'avenda' && u.venda && lucro(u) != null && lucro(u) < 0) prej.add(u.produto); }); if (prej.size) add('media', `${plural(prej.size, 'produto', 'produtos')} à venda com prejuízo`, 'O preço de venda não cobre custo, tarifa e frete. Revise o preço do anúncio.', 'estoque:avenda', 'Ver estoque'); }
+  { const ar = DB.estoque.filter(u => u.status === 'areceber'); if (ar.length) { const P = mapaProdutos(), g = {}; ar.forEach(u => { const k = P[u.produto]?.nome || ''; g[k] = (g[k] || 0) + 1; }); add('baixa', `${plural(ar.length, 'unidade a receber', 'unidades a receber')} do fornecedor`, `${Object.entries(g).slice(0, 3).map(([k, n]) => `${n}× ${k.slice(0, 30)}`).join('; ')}. Quando chegar, abra a unidade e mude para "À venda".`, 'estoque:geral', 'Ver'); } }
   if (conferenciaPendente()) add('media', 'Conferência de estoque da semana', DB.config.ultimaConferencia ? `Última conferência em ${fdata(DB.config.ultimaConferencia)}${DB.config.ultimaConferenciaStatus ? ` (${DB.config.ultimaConferenciaStatus})` : ''}. Conte a prateleira e compare com o sistema.` : 'Você ainda não fez nenhuma conferência. Conte a prateleira e compare com o sistema.', 'conferencia', 'Conferir');
   if (ML.status && !ML.status.connected) add('alta', 'Mercado Livre desconectado', 'Sem conexão, as vendas novas não chegam. Reconecte em Dados e backup.', 'go:config', 'Conectar');
   if (ML.autoMsg && ML.autoMsg.startsWith('Sincronização automática falhou')) add('alta', 'Sincronização com o ML falhou', ML.autoMsg, 'go:config', 'Ver');
@@ -3369,7 +3370,9 @@ function atualizarLucroLote() {
   el.innerHTML = l == null ? 'Preencha custo e V. Venda para ver o lucro.' : `Lucro por unidade: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b> · margem <b class="${l < 0 ? 'neg' : ''}">${pct(margem(i))}</b>`;
   if (ALVO_LOTE) for (const [id, v, tol, alvoV] of [['ml-venda', venda, 0.005, ALVO_LOTE.venda], ['ml-taxa', Number.isNaN(taxa) || taxa == null ? null : taxa / 100, 0.0005, ALVO_LOTE.taxa], ['ml-frete', frete, 0.005, ALVO_LOTE.frete]]) { const f = document.getElementById(id); if (f) f.classList.toggle('sync-ok', alvoV != null && v != null && Math.abs(v - alvoV) <= tol); }
 }
+let LOTE_ATUAL = null;
 function modalLote(lote, opc = {}) {
+  LOTE_ATUAL = { lote, sobre: !!opc.sobre };
   const i = lote.it, P = mapaProdutos(), n = lote.ids.length;
   const vfs = DB.vendasFisicas.slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   const ansP = mapaAnuncios()[i.produto] || [], trava = i.status === 'avenda' && ansP.some(a => a.status === 'active'), alvo = trava ? alvoML(i.produto) : null;
@@ -3381,7 +3384,7 @@ function modalLote(lote, opc = {}) {
   const corpo = `${blocoML}<div class="info">${n > 1 ? `As alterações valem para as <b>${n} unidades</b> deste lote.` : 'Editando 1 unidade.'}</div>
   <div class="form-grid">${campo('ml-prod', 'Produto', `<input id="ml-prod" list="dl-ml" value="${esc(P[i.produto] ? labelProduto(P[i.produto]) : '')}" autocomplete="off">${datalistProdutos('dl-ml', false)}`, 'full')}</div>
   <div class="form-grid">
-    ${campo('ml-status', 'Status', `<select id="ml-status"><option value="avenda" ${i.status === 'avenda' ? 'selected' : ''}>À venda</option><option value="vendido" ${i.status === 'vendido' ? 'selected' : ''}>Vendido</option></select>`)}
+    ${campo('ml-status', 'Status', `<select id="ml-status"><option value="avenda" ${i.status === 'avenda' ? 'selected' : ''}>À venda</option><option value="vendido" ${i.status === 'vendido' ? 'selected' : ''}>Vendido</option><option value="areceber" ${i.status === 'areceber' ? 'selected' : ''}>A receber do fornecedor</option></select>`)}
     ${campo('ml-dvenda', 'Data da venda', inputData('ml-dvenda', i.dVenda))}
     ${campo('ml-vf', 'Venda física', `<select id="ml-vf"><option value="">— Nenhuma (Mercado Livre) —</option>${vfs.map(v => `<option value="${v.id}" ${v.id === i.vendaFisica ? 'selected' : ''}>${esc(v.pessoa)}</option>`).join('')}</select>`)}
   </div>
@@ -3406,7 +3409,7 @@ function modalLote(lote, opc = {}) {
   abrirModal({
     sobre: !!opc.sobre,
     titulo: n > 1 ? `Editar lote (${n} unidades)` : 'Editar unidade', corpo, largura: 760,
-    rodape: rodapePadrao('Salvar', `<button class="btn btn-sm btn-danger left" data-action="excluirLote">Excluir ${n > 1 ? 'lote' : 'unidade'}</button>`),
+    rodape: rodapePadrao('Salvar', `<button class="btn btn-sm btn-soft left" data-action="loteRetirada" data-tipo="consumo" title="Retirada para consumo próprio" aria-label="Consumo próprio">${ic('xicara', 16)}</button><button class="btn btn-sm btn-soft left" data-action="loteRetirada" data-tipo="ajuste" title="Baixa no estoque (vencido, avariado, perdido...)" aria-label="Baixa no estoque">${ic('baixa', 16)}</button><button class="btn btn-sm btn-danger left" data-action="excluirLote">Excluir ${n > 1 ? 'lote' : 'unidade'}</button>`),
     dados: { lote },
     onConfirm: () => {
       const prod = produtoPorLabel(val('ml-prod'));
@@ -3430,7 +3433,7 @@ function modalLote(lote, opc = {}) {
       for (const u of DB.estoque) {
         if (!ids.has(u.id)) continue;
         for (const k of mudaram) u[k] = novo[k];
-        if (mudaram.includes('status')) u.unid = status === 'vendido' ? 0 : 1;
+        if (mudaram.includes('status')) u.unid = status === 'avenda' ? 1 : 0;   // "a receber do fornecedor": comprada, ainda não chegou
         marcarSimulacao(u, mudou);
       }
       commit('Alterações salvas');
@@ -4354,6 +4357,25 @@ const ACOES = {
   /* Retirada para consumo próprio: sai do estoque (primeiro o que vence antes) para a baixa do mês "Consumo próprio",
      venda R$ 0, sem taxa e frete, custo mantido (entra no DRE como consumo próprio, a custo) */
   consumoProprio: el => modalRetirada(el.dataset.id, 'consumo'),
+  loteRetirada: el => {
+    const L = LOTE_ATUAL; if (!L) return;
+    const tipo = el.dataset.tipo, us = DB.estoque.filter(u => L.lote.ids.includes(u.id)), P = mapaProdutos(), n = us.length;
+    abrirModal({
+      sobre: true, titulo: tipo === 'consumo' ? 'Retirada para consumo próprio' : 'Baixa no estoque', largura: 480,
+      corpo: `<p style="margin:0 0 12px"><b>${esc(P[us[0].produto]?.nome || '')}</b> vai para <b>Baixas</b>${tipo === 'consumo' ? ' como consumo próprio' : ''}: venda R$ 0, sem taxa e frete, custo mantido.</p>
+        <div class="form-grid">${campo('cp-q', `Quantidade (${n} nesta janela)`, `<input id="cp-q" type="number" min="1" max="${n}" value="1">`)}${tipo === 'ajuste' ? campo('rt-motivo', 'Motivo', selectMotivoBaixa()) : ''}</div>`,
+      rodape: rodapePadrao(tipo === 'consumo' ? 'Confirmar retirada' : 'Confirmar baixa'),
+      onConfirm: () => {
+        const q = parseInt(val('cp-q'), 10); if (!(q >= 1 && q <= n)) return erro(`Informe de 1 a ${n}.`);
+        const sel = us.slice(0, q);
+        moverParaBaixa(sel, tipo, tipo === 'ajuste' ? val('rt-motivo') : null);
+        const deVenda = L.sobre; PILHA_MODAL = []; fecharModal();
+        commit(`${plural(q, 'unidade', 'unidades')} para ${tipo === 'consumo' ? 'consumo próprio' : 'baixa no estoque'} (custo ${brl(sum(sel, u => u.custo))}). Veja em Vendas → Baixas.`);
+        if (deVenda) go('baixas');
+        return false;
+      },
+    });
+  },
   baixaEstoque: el => modalRetirada(el.dataset.id, 'ajuste'),
   vfParaBaixa: el => {
     const g = FISICA_G?.id === el.dataset.vid ? FISICA_G.lista[+el.dataset.g] : null; if (!g) return;
