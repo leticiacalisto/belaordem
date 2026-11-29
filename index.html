@@ -147,7 +147,6 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .kpi.clic{cursor:pointer;transition:transform .12s,box-shadow .12s}.kpi.clic:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(90,70,140,.10)}
 .kpis > .kpi.on{box-shadow:0 0 0 2px var(--af)}
 .grid-inicio{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:26px;align-items:start}
-.ini-main>.card:first-child{margin-bottom:22px}
 .ini-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .ini-avisos{position:sticky;top:12px;display:flex;flex-direction:column;gap:14px}
 .ini-avisos .sec-head{margin-bottom:0}
@@ -922,7 +921,7 @@ const vazioLinha = (cols, msg = 'Nenhum item encontrado.') => `<tr><td class="em
    Menu
    ========================================================= */
 const NAV = [
-  { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Início', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck'], ['rentabilidade', 'Lucro por produto', 'bars']] },
+  { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Dashboard', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck'], ['rentabilidade', 'Lucro por produto', 'bars']] },
   { sec: 'Vendas', itens: [['marketing', 'Marketing', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
   { sec: 'Financeiro', itens: [['financeiro', 'Resumo', 'pie'], ['dre', 'DRE', 'trend'], ['fluxo', 'Fluxo de caixa', 'wallet'], ['conciliacao', 'Conciliação', 'clipboard'], ['empresa', 'DRE da empresa', 'ext']] },
 ];
@@ -1157,16 +1156,17 @@ function vInicio() {
 
   const dataLonga = `${DIAS[agora.getDay()]}, ${agora.getDate()} de ${MESES[agora.getMonth()].toLowerCase()} de ${agora.getFullYear()}`;
   return `<div class="page">
-  ${pageHead(`${saud} 👋`, dataLonga, `<button class="btn" data-action="novaCompra">Registrar compra</button><button class="btn btn-dark" data-action="novaVenda">${ic('plus', 18)} Nova venda</button>`)}
-  <div class="grid-inicio">
-    <div class="ini-main">
-      <div class="card"><div class="kpis k5">
+  ${pageHead('Dashboard', dataLonga, `<button class="btn" data-action="novaCompra">Registrar compra</button><button class="btn btn-dark" data-action="novaVenda">${ic('plus', 18)} Nova venda</button>`)}
+      <div class="card" style="margin-bottom:22px"><div class="kpis k6">
+        ${(b => `<div class="kpi clic" data-action="go" data-view="vendas" role="button" tabindex="0" title="Como no painel do Mercado Livre: inclui canceladas e devoluções"><div class="kpi-l">Vendas brutas ML</div><div class="kpi-v">${brl(b.v)}</div><div class="kpi-s">${plural(b.un, 'unidade', 'unidades')} · com canceladas e devoluções</div></div>`)((ML.pedidos?.length ? brutasML(mes, '')[mes] : null) || { v: 0, un: 0 })}
         <div class="kpi clic" data-action="go" data-view="hoje" role="button" tabindex="0"><div class="kpi-l">Vendas hoje</div><div class="kpi-v">${hojeN}</div><div class="kpi-s">${plural(semN, 'unidade', 'unidades')} na semana</div></div>
         <div class="kpi clic" data-action="go" data-view="vendas" role="button" tabindex="0"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(cmes.bruta)}</div><div class="kpi-s">${MESES[agora.getMonth()]} · ${plural(xm.un, 'unidade', 'unidades')}</div></div>
         <div class="kpi clic" data-action="go" data-view="dre" role="button" tabindex="0"><div class="kpi-l">Lucro bruto</div><div class="kpi-v">${brl(cmes.lb)}</div><div class="kpi-s">margem ${pct(cmes.bruta ? cmes.lb / cmes.bruta : null)}</div></div>
         <div class="kpi clic" data-action="go" data-view="dre" role="button" tabindex="0"><div class="kpi-l">Lucro líquido</div><div class="kpi-v ${cmes.ll < 0 ? 'neg' : ''}">${brl(cmes.ll)}</div><div class="kpi-s">depois de tudo no mês</div></div>
         <div class="kpi clic" data-action="go" data-view="fisicas" role="button" tabindex="0"><div class="kpi-l">A receber</div><div class="kpi-v">${brl(pendValor)}</div><div class="kpi-s">${plural(pend.length, 'venda física pendente', 'vendas físicas pendentes')}</div></div>
       </div></div>
+  <div class="grid-inicio">
+    <div class="ini-main">
       ${cardEnvios}
       <div class="ini-duo">
         <section class="block">
@@ -1190,7 +1190,6 @@ function vInicio() {
       </div>
     </div>
     <aside class="ini-avisos" aria-label="Avisos">
-      <div class="sec-head"><h2>Avisos</h2></div>
       ${cardDev}${cardNF}${cardPend}
     </aside>
   </div></div>`;
@@ -1205,7 +1204,7 @@ function colsProdutos() { try { const c = JSON.parse(localStorage.getItem('bo_co
 function margemProduto(s) { return s && s.cm ? s.sm / s.cm : null; }
 function vProdutos() {
   const U = UI.produtos, st = statsProdutos(), q = norm(U.q), M = metasMargem(), h = hojeISO(), d60 = addDias(h, -60);
-  const ult = {}; DB.estoque.forEach(u => { if (u.status === 'vendido' && u.dVenda && (!ult[u.produto] || u.dVenda > ult[u.produto])) ult[u.produto] = u.dVenda; });
+  const ult = {}, ultC = {}; DB.estoque.forEach(u => { if (u.status === 'vendido' && u.dVenda && (!ult[u.produto] || u.dVenda > ult[u.produto])) ult[u.produto] = u.dVenda; if (u.dCompra && (!ultC[u.produto] || u.dCompra > ultC[u.produto])) ultC[u.produto] = u.dCompra; });
   const mg = p => st[p.id].disp > 0 ? margemProduto(st[p.id]) : null;
   const GRUPOS = {
     todos: () => true,
@@ -1213,7 +1212,7 @@ function vProdutos() {
     critica: p => mg(p) != null && mg(p) < M.min,
     abaixo: p => mg(p) != null && mg(p) >= M.min && mg(p) < M.meta,
     meta: p => mg(p) != null && mg(p) >= M.meta,
-    parados: p => st[p.id].disp > 0 && !(ult[p.id] >= d60),
+    parados: p => st[p.id].disp > 0 && !(ult[p.id] >= d60) && !(ultC[p.id] >= d60),
   };
   const nG = k => DB.produtos.filter(GRUPOS[k]).length;
   let ps = DB.produtos.filter(GRUPOS[U.kpi] || GRUPOS.todos);
@@ -1242,7 +1241,7 @@ function vProdutos() {
     ${bal('critica', 'Margem crítica', `abaixo de ${pct(M.min)}`)}
     ${bal('abaixo', 'Abaixo da meta', `entre ${pct(M.min)} e ${pct(M.meta)}`)}
     ${bal('meta', 'Na meta', `margem de ${pct(M.meta)} ou mais`)}
-    ${bal('parados', 'Parados', 'com estoque e sem venda há 60 dias')}</div></div>`;
+    ${bal('parados', 'Parados', 'sem venda e sem compra há 60 dias')}</div></div>`;
   const nFiltros = (U.filtro && U.filtro !== 'todos' ? 1 : 0) + (U.cat ? 1 : 0) + (U.fab ? 1 : 0);
   const chipsF = [U.filtro === 'com' ? ['filtro', 'Com estoque'] : U.filtro === 'sem' ? ['filtro', 'Sem estoque'] : null, U.cat ? ['cat', `Categoria: ${U.cat === '(sem)' ? 'sem categoria' : U.cat}`] : null, U.fab ? ['fab', `Fabricante: ${U.fab}`] : null].filter(Boolean);
   const toolbar = `<div class="toolbar">${campoBusca('prod-q', 'produtos.q', U.q, 'Buscar nome, SKU, EAN, fabricante...')}
@@ -3599,7 +3598,7 @@ function mlNotificarPedidos(novosIds = null) {
       n++;
     }
     if (o.date_created >= DB.config.notifDesde && !avisados.has(o.id + ':devolucao') && (o.devolucao?.claim_id || /returning/.test(o.envio_sub || '')) && o.status !== 'cancelled') {
-      notifAdd('devolucao', `Devolução aberta: ${(it.title || '').slice(0, 70)}. Quando o pacote chegar, confirme no Início.`, { oid: o.id });
+      notifAdd('devolucao', `Devolução aberta: ${(it.title || '').slice(0, 70)}. Quando o pacote chegar, confirme no Dashboard.`, { oid: o.id });
       n++;
     }
     if (o.status === 'cancelled' && avisados.has(o.id + ':venda') && !avisados.has(o.id + ':cancelamento')) {
@@ -3763,7 +3762,8 @@ function vHoje() {
   const max = Math.max(1, ...A.horas, ...O1full.horas);
   const kpi = (l, v, extra = '') => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${extra}</div>`;
   const top = Object.entries(A.prod).sort((a, b) => b[1].v - a[1].v).slice(0, 8);
-  return `<div class="page">${pageHead('Vendas do dia', tit, `<button class="btn ${d === hojeS ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${hojeS}">Hoje</button><button class="btn ${d === ont && !ehHoje && addDias(hojeS, -1) === d ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${addDias(hojeS, -1)}">Ontem</button><input class="sel" type="date" value="${d}" max="${hojeS}" data-bind="hoje.data" aria-label="Escolher o dia">`)}
+  const hrS = new Date().getHours(), saudS = hrS < 12 ? 'Bom dia' : hrS < 18 ? 'Boa tarde' : 'Boa noite';
+  return `<div class="page">${pageHead(ehHoje ? `${saudS} 👋` : 'Vendas do dia', ehHoje ? `Vendas do dia · ${tit}` : tit, `<button class="btn ${d === hojeS ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${hojeS}">Hoje</button><button class="btn ${d === ont && !ehHoje && addDias(hojeS, -1) === d ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${addDias(hojeS, -1)}">Ontem</button><input class="sel" type="date" value="${d}" max="${hojeS}" data-bind="hoje.data" aria-label="Escolher o dia">`)}
   <div class="card block" style="margin-bottom:22px"><div class="hoje-grid">
     ${kpi('Vendas brutas', brl(A.bruto), deltaHtml(A_h.bruto, O1.bruto, rotOnt) + deltaHtml(A_h.bruto, S1.bruto, rotSem))}
     ${kpi('Unidades vendidas', A.un, deltaHtml(A_h.un, O1.un, rotOnt))}
