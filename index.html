@@ -2388,7 +2388,7 @@ async function enviarEstoqueML(itens) {
   try {
     const r = await mlChamar('estoque_ml', { itens });
     const ok = r.resultados.filter(x => x.ok), falhas = r.resultados.filter(x => !x.ok);
-    for (const x of ok) { const a = ML.anuncios.find(y => y.item_id === x.item_id); const q = itens.find(y => y.item_id === x.item_id)?.qtd; if (a) a.qtd = q; DB.config.mlEstoqueEnviado = DB.config.mlEstoqueEnviado || {}; DB.config.mlEstoqueEnviado[x.item_id] = q; }
+    for (const x of ok) { const a = ML.anuncios.find(y => y.item_id === x.item_id); const q = itens.find(y => y.item_id === x.item_id)?.qtd; if (a) a.qtd = q; DB.config.mlEstoqueBase = DB.config.mlEstoqueBase || {}; DB.config.mlEstoqueBase[x.item_id] = q; }
     ML.anunciosMsg = `Estoque enviado ao ML: ${ok.length} ok${falhas.length ? `, ${falhas.length} com erro (${falhas.slice(0, 3).map(f => `${f.item_id}: ${f.msg}`).join(' | ')})` : ''}`;
     toast(ML.anunciosMsg, falhas.length > 0);
   } catch (e) { ML.anunciosMsg = `Envio de estoque falhou: ${e.message}`; toast(ML.anunciosMsg, true); }
@@ -3096,7 +3096,7 @@ async function mlPoll() {
    - reserva (config.mlReserva) fica fora do ML; anúncio-kit recebe estoque ÷ unidades do kit;
    - no máximo 40 anúncios por rodada. */
 function planoEstoqueAuto() {
-  const reserva = Math.max(0, Math.floor(+DB.config.mlReserva || 0)), enviado = DB.config.mlEstoqueEnviado || {};
+  const reserva = Math.max(0, Math.floor(+DB.config.mlReserva || 0)), base = DB.config.mlEstoqueBase || {};
   const itemProd = {}; for (const a of ML.anuncios || []) { const p = anuncioProduto(a); if (p) itemProd[a.item_id] = p.id; }
   const lancados = new Set(DB.estoque.filter(u => u.mlPedido).map(u => String(u.mlPedido))), lim = new Date(Date.now() - 3 * 864e5).toISOString(), pend = {};
   for (const o of ML.pedidos || []) {
@@ -3108,19 +3108,19 @@ function planoEstoqueAuto() {
     if (a.status !== 'active' || a.tem_variacoes) continue;
     const pid = itemProd[a.item_id]; if (!pid) continue;
     const livre = Math.max(0, unidadesDisponiveis(pid).length - (pend[pid] || 0) - reserva);
-    const cota = Math.floor(livre / multKit({ item_id: a.item_id })), ml = Number(a.qtd) || 0, ult = enviado[a.item_id];
+    const cota = Math.floor(livre / multKit({ item_id: a.item_id })), ml = Number(a.qtd) || 0, ult = base[a.item_id];
+    if (ult == null) { base[a.item_id] = cota; continue; }   // primeira vez: só marca o estoque do site de agora
+    if (cota < ult) base[a.item_id] = cota;                    // site vendeu/baixou: a marca acompanha para baixo
     if (cota === ml) continue;
     if (cota < ml) out.push({ a, pid, de: ml, para: cota, motivo: 'baixou' });
-    else if (ult != null && cota > ult) out.push({ a, pid, de: ml, para: cota, motivo: 'subiu' });
+    else if (cota > ult) out.push({ a, pid, de: ml, para: cota, motivo: 'subiu' });   // site ganhou estoque depois da marca
   }
+  DB.config.mlEstoqueBase = base;
   return out.slice(0, 40);
 }
 async function autoEstoqueML() {
   if (DB.config.mlEstoqueAuto === false || ML.ocupado || ML.autoEstoqueRodando || !ML.anuncios?.length || !ML.pedidos) return;
   if (!ML.pollOkEm || Date.now() - ML.pollOkEm > 3 * 60000) return;
-  const env = DB.config.mlEstoqueEnviado = DB.config.mlEstoqueEnviado || {};
-  // primeira vez: o que está no ML hoje conta como último envio (não sobe nada sozinho de início)
-  for (const a of ML.anuncios) if (a.status === 'active' && env[a.item_id] == null) env[a.item_id] = Number(a.qtd) || 0;
   const plano = planoEstoqueAuto(); if (!plano.length) return;
   ML.autoEstoqueRodando = true;
   try {
@@ -3128,7 +3128,7 @@ async function autoEstoqueML() {
     const log = DB.config.mlEstoqueLog = DB.config.mlEstoqueLog || [], agora = new Date().toISOString();
     for (const x of plano) {
       const res = (r.resultados || []).find(y => y.item_id === x.a.item_id);
-      if (res?.ok) { x.a.qtd = x.para; env[x.a.item_id] = x.para; }
+      if (res?.ok) { x.a.qtd = x.para; DB.config.mlEstoqueBase[x.a.item_id] = x.para; }
       log.unshift({ d: agora, item: x.a.item_id, t: (x.a.titulo || '').slice(0, 60), de: x.de, para: x.para, ok: !!res?.ok, msg: res?.ok ? undefined : (res?.msg || 'sem resposta') });
     }
     DB.config.mlEstoqueLog = log.slice(0, 60);
