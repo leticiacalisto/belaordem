@@ -408,6 +408,7 @@ tr.sub.dr{display:table-row}
 .cat-op .hint{display:block}
 .ca-conta{margin:12px 0 6px;padding:10px 12px;border-radius:10px;background:#f7f5fd;display:flex;flex-direction:column;gap:4px}
 .ca-conta .ca-sel{font-weight:500}
+.auto-est{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;margin-top:4px}
 /* margem do estoque: abaixo da mínima / na meta */
 .summary .mg-metas{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .mg-in{width:58px;height:30px;border:1px solid var(--line);border-radius:7px;padding:0 6px;font:inherit;font-size:14px;text-align:right;background:#fff;outline:none}
@@ -2387,7 +2388,7 @@ async function enviarEstoqueML(itens) {
   try {
     const r = await mlChamar('estoque_ml', { itens });
     const ok = r.resultados.filter(x => x.ok), falhas = r.resultados.filter(x => !x.ok);
-    for (const x of ok) { const a = ML.anuncios.find(y => y.item_id === x.item_id); const q = itens.find(y => y.item_id === x.item_id)?.qtd; if (a) a.qtd = q; }
+    for (const x of ok) { const a = ML.anuncios.find(y => y.item_id === x.item_id); const q = itens.find(y => y.item_id === x.item_id)?.qtd; if (a) a.qtd = q; DB.config.mlEstoqueEnviado = DB.config.mlEstoqueEnviado || {}; DB.config.mlEstoqueEnviado[x.item_id] = q; }
     ML.anunciosMsg = `Estoque enviado ao ML: ${ok.length} ok${falhas.length ? `, ${falhas.length} com erro (${falhas.slice(0, 3).map(f => `${f.item_id}: ${f.msg}`).join(' | ')})` : ''}`;
     toast(ML.anunciosMsg, falhas.length > 0);
   } catch (e) { ML.anunciosMsg = `Envio de estoque falhou: ${e.message}`; toast(ML.anunciosMsg, true); }
@@ -2415,6 +2416,7 @@ function cardAnuncios() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-action="mlAnuncios" ${off}>Atualizar anúncios do ML</button>
         <button class="btn btn-dark" data-action="mlEnviarEstoque" ${ML.anuncios?.length && !ML.ocupado ? '' : 'disabled'}>Enviar estoque de todos os anúncios ativos...</button></div>
+      <div class="auto-est"><label class="check" title="Com o site aberto, a cada minuto o estoque dos anúncios ativos segue o do site"><input type="checkbox" data-cfg-auto="1" ${DB.config.mlEstoqueAuto === false ? '' : 'checked'}> Estoque automático</label><span class="hint">reserva</span><input type="number" class="mg-in" data-mg-reserva="1" min="0" max="99" value="${Math.max(0, Math.floor(+DB.config.mlReserva || 0))}" title="Unidades que ficam fora do ML (para vendas físicas)"><button class="btn-link" data-action="mlLogEstoque">${esc(ML.autoEstoqueMsg || ((DB.config.mlEstoqueLog || [])[0] ? `Último envio automático: ${fdata(DB.config.mlEstoqueLog[0].d.slice(0, 10))} ${hhmm(DB.config.mlEstoqueLog[0].d)}` : 'Nenhum envio automático ainda'))} · ver histórico</button></div>
       <div style="flex:1;min-width:220px;max-width:420px">${campoBusca('an-q', 'estoque.anQ', UI.estoque.anQ || '', 'Buscar anúncio por nome, SKU ou MLB...')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${filtro('ativos', 'Ativos')}${filtro('pausados', 'Pausados')}${filtro('divergentes', 'Divergentes')}${filtro('prejuizo', 'Prejuízo')}</div></div>
     ${ML.anunciosMsg ? `<p class="hint" style="margin:8px 0 0">${esc(ML.anunciosMsg)}</p>` : ''}${tabela}</div>`;
@@ -3050,7 +3052,7 @@ async function mlPoll() {
       try { await mlChamar('sync', { days: 1 }); await mlChamar('envios', { limite: 40, abertos: true }); } catch (_) { /* tenta na próxima */ }
     }
     const rl = await mlChamar('list_desde', { desde: ML.pedidosAte || new Date(Date.now() - 3 * 864e5).toISOString() });
-    const orders = rl.orders || []; if (rl.ate) ML.pedidosAte = rl.ate;
+    const orders = rl.orders || []; if (rl.ate) ML.pedidosAte = rl.ate; ML.pollOkEm = Date.now();
     const conhecidos = new Map(ML.pedidos.map(o => [o.id, o]));
     const novos = new Set(); let mudou = false;
     for (const o of orders) {
@@ -3079,8 +3081,68 @@ async function mlPoll() {
         if (mudouAn && ['estoque', 'hoje', 'inicio'].includes(UI.view)) render();
       } catch (_) { /* função ainda sem a ação */ }
     }
+    try { await autoEstoqueML(); } catch (e) { console.warn('estoque automático', e); }
   } catch (e) { console.warn('poll', e); }
   polling = false;
+}
+/* ---------- Estoque automático para o ML ----------
+   A cada rodada do site aberto (pedidos do ML em dia), compara o estoque de cada anúncio ATIVO e ligado com o do site e manda a diferença.
+   Regras de segurança:
+   - só roda com os pedidos do ML atualizados há menos de 3 minutos;
+   - BAIXAR o estoque no ML vai sempre (venda física, baixa, consumo): nunca deixa o ML com mais do que o site tem;
+   - SUBIR só quando o site ganhou estoque desde o último envio (compra, devolução, ajuste). Se o ML vendeu e o site ainda não viu o
+     pedido, o ML está menor que o último envio e o site não "devolve" a unidade vendida (evita vender o que já saiu);
+   - desconta os pedidos do ML dos últimos 3 dias que ainda não foram lançados no site;
+   - reserva (config.mlReserva) fica fora do ML; anúncio-kit recebe estoque ÷ unidades do kit;
+   - no máximo 40 anúncios por rodada. */
+function planoEstoqueAuto() {
+  const reserva = Math.max(0, Math.floor(+DB.config.mlReserva || 0)), enviado = DB.config.mlEstoqueEnviado || {};
+  const itemProd = {}; for (const a of ML.anuncios || []) { const p = anuncioProduto(a); if (p) itemProd[a.item_id] = p.id; }
+  const lancados = new Set(DB.estoque.filter(u => u.mlPedido).map(u => String(u.mlPedido))), lim = new Date(Date.now() - 3 * 864e5).toISOString(), pend = {};
+  for (const o of ML.pedidos || []) {
+    if (o.date_created < lim || !pedidoValido(o) || lancados.has(String(o.id))) continue;
+    for (const it of o.items || []) { const pid = itemProd[it.item_id]; if (pid) pend[pid] = (pend[pid] || 0) + qtdLiquida(o, it) * multKit(it); }
+  }
+  const out = [];
+  for (const a of ML.anuncios || []) {
+    if (a.status !== 'active' || a.tem_variacoes) continue;
+    const pid = itemProd[a.item_id]; if (!pid) continue;
+    const livre = Math.max(0, unidadesDisponiveis(pid).length - (pend[pid] || 0) - reserva);
+    const cota = Math.floor(livre / multKit({ item_id: a.item_id })), ml = Number(a.qtd) || 0, ult = enviado[a.item_id];
+    if (cota === ml) continue;
+    if (cota < ml) out.push({ a, pid, de: ml, para: cota, motivo: 'baixou' });
+    else if (ult != null && cota > ult) out.push({ a, pid, de: ml, para: cota, motivo: 'subiu' });
+  }
+  return out.slice(0, 40);
+}
+async function autoEstoqueML() {
+  if (DB.config.mlEstoqueAuto === false || ML.ocupado || ML.autoEstoqueRodando || !ML.anuncios?.length || !ML.pedidos) return;
+  if (!ML.pollOkEm || Date.now() - ML.pollOkEm > 3 * 60000) return;
+  const env = DB.config.mlEstoqueEnviado = DB.config.mlEstoqueEnviado || {};
+  // primeira vez: o que está no ML hoje conta como último envio (não sobe nada sozinho de início)
+  for (const a of ML.anuncios) if (a.status === 'active' && env[a.item_id] == null) env[a.item_id] = Number(a.qtd) || 0;
+  const plano = planoEstoqueAuto(); if (!plano.length) return;
+  ML.autoEstoqueRodando = true;
+  try {
+    const r = await mlChamar('estoque_ml', { itens: plano.map(x => ({ item_id: x.a.item_id, qtd: x.para })) });
+    const log = DB.config.mlEstoqueLog = DB.config.mlEstoqueLog || [], agora = new Date().toISOString();
+    for (const x of plano) {
+      const res = (r.resultados || []).find(y => y.item_id === x.a.item_id);
+      if (res?.ok) { x.a.qtd = x.para; env[x.a.item_id] = x.para; }
+      log.unshift({ d: agora, item: x.a.item_id, t: (x.a.titulo || '').slice(0, 60), de: x.de, para: x.para, ok: !!res?.ok, msg: res?.ok ? undefined : (res?.msg || 'sem resposta') });
+    }
+    DB.config.mlEstoqueLog = log.slice(0, 60);
+    const ok = plano.filter(x => (r.resultados || []).find(y => y.item_id === x.a.item_id)?.ok).length;
+    ML.autoEstoqueMsg = `Estoque automático: ${plural(ok, 'anúncio atualizado', 'anúncios atualizados')} no ML às ${hhmm(agora)}${ok < plano.length ? ` (${plano.length - ok} com erro)` : ''}`;
+    salvar();
+    if (UI.view === 'estoque') render();
+  } catch (e) { ML.autoEstoqueMsg = `Estoque automático falhou: ${e.message}`; }
+  ML.autoEstoqueRodando = false;
+}
+function modalLogEstoqueML() {
+  const log = DB.config.mlEstoqueLog || [];
+  abrirModal({ titulo: 'Envios automáticos de estoque ao ML', largura: 820, rodape: '<button class="btn btn-dark" data-action="fecharModal">Fechar</button>',
+    corpo: log.length ? `<div class="table-wrap livre" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Quando</th><th>Anúncio</th><th class="num">ML antes</th><th class="num">Enviado</th><th>Resultado</th></tr></thead><tbody>${log.map(l => `<tr><td>${fdata(l.d.slice(0, 10))} ${hhmm(l.d)}</td><td>${esc(l.t)} <span class="hint">${esc(l.item)}</span></td><td class="num">${l.de}</td><td class="num">${l.para}</td><td>${l.ok ? '<span class="chip c-green">ok</span>' : `<span class="chip c-red">erro</span> <span class="hint">${esc(l.msg || '')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhum envio automático ainda.</p>' });
 }
 function iniciarPoll() {
   if (pollTimer) return;
@@ -4932,6 +4994,7 @@ const ACOES = {
     ML.ocupado = false; ML.progresso = ''; render();
   },
   mlEnviarEstoque: () => modalEnviarEstoqueML(),
+  mlLogEstoque: () => modalLogEstoqueML(),
   mlAbrirAnuncio: el => modalAnuncio(el.dataset.item),
   mlVincularAnuncio: el => {
     const p = produtoPorLabel(val('an-vinc')); if (!p) return erro('Escolha um produto da lista.');
@@ -5089,6 +5152,8 @@ document.addEventListener('change', e => {
     atualizarMargemCompra(tr);
   }
   const el = e.target;
+  if (el.dataset.cfgAuto) { DB.config.mlEstoqueAuto = el.checked; commit(el.checked ? 'Estoque automático ligado' : 'Estoque automático desligado'); return; }
+  if (el.dataset.mgReserva) { const v = Math.max(0, Math.min(99, Math.floor(+el.value || 0))); DB.config.mlReserva = v; commit(v ? `Reserva fora do ML: ${v} unidade(s) por produto` : 'Sem reserva fora do ML'); return; }
   if (el.dataset.mg) {
     const v = parseFloat(String(el.value).replace(',', '.'));
     if (isFinite(v) && v >= 0 && v <= 100) { DB.config[el.dataset.mg] = v / 100; const M = metasMargem(); if (M.meta < M.min) DB.config[el.dataset.mg === 'margemMin' ? 'margemMeta' : 'margemMin'] = v / 100; commit('Metas de margem'); }
