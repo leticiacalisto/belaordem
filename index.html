@@ -2834,12 +2834,15 @@ function custosML() {
   const temFrete = o => !!o.custos && (o.custos.n_frete != null ? o.custos.n_frete > 0 : conf(o));
   const parcelas = o => Math.max(1, ...(o.pagamentos || []).map(p => Number(p.parcelas) || 1));
   const receitaDe = o => (o.items || []).reduce((t, it) => t + (it.unit_price || 0) * qtdLiquida(o, it), 0);
-  // parcelamento médio (fração da receita) por número de parcelas, dos pedidos já confirmados
+  // Estimativa do parcelamento (até a fatura confirmar): no anúncio PREMIUM (tarifa ~17%) o parcelamento já está dentro da tarifa;
+  // no CLÁSSICO (~12%) o ML cobra à parte quando o comprador parcela. Média do que a fatura cobrou ALÉM da tarifa, por tipo e parcelas.
+  const tarifaDe = o => (o.items || []).reduce((t, it) => t + (it.sale_fee || 0) * qtdLiquida(o, it), 0);
+  const tipoAn = o => { const r = receitaDe(o); return r && tarifaDe(o) / r > 0.145 ? 'premium' : 'classico'; };
   const pm = {};
   for (const o of peds) {
-    if (!conf(o) || !pedidoValido(o)) continue;
-    const k = parcelas(o), x = pm[k] = pm[k] || { p: 0, r: 0 };
-    x.p += Number(o.custos.parcel) || 0; x.r += receitaDe(o);
+    if (!conf(o) || !pedidoValido(o) || parcelas(o) < 2 || tipoAn(o) !== 'classico') continue;
+    const extra = (Number(o.custos.tarifa) || 0) + (Number(o.custos.outros) || 0) + (Number(o.custos.parcel) || 0) - tarifaDe(o);
+    for (const k of [parcelas(o), 'todas']) { const x = pm[k] = pm[k] || { p: 0, r: 0, n: 0 }; x.p += Math.max(0, extra); x.r += receitaDe(o); x.n++; }
   }
   const porEnvio = {};
   for (const o of peds) if (o.shipping_id) (porEnvio[o.shipping_id] = porEnvio[o.shipping_id] || []).push(o);
@@ -2857,7 +2860,8 @@ function custosML() {
     if (c) { tarifa = (Number(o.custos.tarifa) || 0) + (Number(o.custos.outros) || 0); parcel = Number(o.custos.parcel) || 0; }
     else {
       tarifa = (o.items || []).reduce((t, it) => t + (it.sale_fee || 0) * qtdLiquida(o, it), 0);
-      const x = pm[parcelas(o)]; parcel = parcelas(o) > 1 && x && x.r ? receita * x.p / x.r : 0;
+      const x = pm[parcelas(o)]?.n >= 3 ? pm[parcelas(o)] : pm.todas;
+      parcel = parcelas(o) > 1 && tipoAn(o) === 'classico' && x && x.r ? receita * x.p / x.r : 0;
     }
     let frete = 0;
     const fe = o.shipping_id && freteDoEnvio[o.shipping_id];
