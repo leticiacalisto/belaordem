@@ -385,6 +385,29 @@ tr.sub.dr{display:table-row}
 .hoje-col.agora .b{background:var(--accent-ink)}
 .hoje-eixo{display:grid;grid-template-columns:repeat(24,1fr);gap:4px;font-size:11.5px;color:var(--faint);text-align:center;margin-top:4px}
 @media(max-width:760px){.hoje-grid,.hoje-grid.k5{grid-template-columns:repeat(2,1fr)}.notif-panel{top:56px;right:12px}}
+
+/* balões coloridos (mesmo estilo do painel leticiacalisto.com) */
+.card:has(> .kpis), .card:has(> .hoje-grid){background:none;border:0;box-shadow:none;padding:0;overflow:visible}
+.kpis,.hoje-grid{gap:14px}
+.hoje-grid + .hoje-grid{margin-top:14px;border-top:0!important}
+.kpis > .kpi, .hoje-grid > .kpi{--a1:#FAF7FF;--a2:#EFE8FC;--ab:#DACCF5;--af:#6B46C1;background:linear-gradient(135deg,var(--a1),var(--a2));border:1px solid var(--ab);border-radius:16px;padding:16px 20px;min-width:0}
+.kpis > .kpi:nth-child(4n+2), .hoje-grid > .kpi:nth-child(4n+2){--a1:#FFF8F4;--a2:#FFEADF;--ab:#F8D2C0;--af:#C2491D}
+.kpis > .kpi:nth-child(4n+3), .hoje-grid > .kpi:nth-child(4n+3){--a1:#F5FAFF;--a2:#E3F0FD;--ab:#C3DCF6;--af:#1F6CB0}
+.kpis > .kpi:nth-child(4n+4), .hoje-grid > .kpi:nth-child(4n+4){--a1:#F5FDF8;--a2:#E4F7EC;--ab:#C4EBD3;--af:#1B7A45}
+.hoje-grid + .hoje-grid > .kpi:nth-child(4n+1){--a1:#FFFBEF;--a2:#FFF4D2;--ab:#F5E1A6;--af:#9A6B00}
+.hoje-grid + .hoje-grid > .kpi:nth-child(4n+3){--a1:#FFF7FB;--a2:#FDEBF4;--ab:#F6D0E2;--af:#C2367F}
+.kpis > .kpi .kpi-l, .hoje-grid > .kpi .kpi-l{color:var(--af);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.kpis > .kpi .kpi-l::before, .hoje-grid > .kpi .kpi-l::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--af);margin-right:8px;vertical-align:middle;position:relative;top:-1px}
+.kpis > .kpi .kpi-v, .hoje-grid > .kpi .kpi-v{font-weight:600;margin-top:8px}
+.kpis > .kpi .kpi-s, .kpis > .kpi .hint, .hoje-grid > .kpi .hint{color:#6b6b76}
+/* margem do estoque: abaixo da mínima / na meta */
+.summary .mg-metas{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.mg-in{width:58px;height:30px;border:1px solid var(--line);border-radius:7px;padding:0 6px;font:inherit;font-size:14px;text-align:right;background:#fff;outline:none}
+.mg-in:focus{border-color:var(--accent)}
+.mg-bola{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:8px}.mg-bola.baixa{background:#f8d9dd}.mg-bola.meta{background:#cdebd7}
+tr.mg-baixa > td{background:#fdf2f3}
+tr.mg-meta > td{background:#f1faf4}
+tbody tr.mg-baixa:hover td{background:#fbe9eb} tbody tr.mg-meta:hover td{background:#e8f6ed}
 </style>
 </head>
 <body>
@@ -1006,6 +1029,8 @@ function vProdutos() {
 /* =========================================================
    Estoque (Movimentação de Estoque)
    ========================================================= */
+function metasMargem() { const c = DB.config || {}; return { min: c.margemMin ?? 0.05, meta: c.margemMeta ?? 0.15 }; }
+function classeMargem(i) { const m = margem(i); if (m == null || !i.venda) return ''; const M = metasMargem(); return m < M.min ? ' mg-baixa' : m >= M.meta ? ' mg-meta' : ''; }
 function vEstoque() {
   const U = UI.estoque, P = mapaProdutos(), VF = mapaVF();
   const nA = DB.estoque.filter(i => i.status === 'avenda').length;
@@ -1083,7 +1108,7 @@ function vEstoque() {
   const visO = grupos.slice(0, U.limite);
   const thead = cols.map(k => `<th class="${COLS[k].num ? 'num' : ''}" aria-sort="${ord?.col === k ? (ord.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button class="th-btn ${ord?.col === k ? 'on' : ''}" data-action="estoqueOrdenar" data-col="${k}" title="Ordenar por ${COLS[k].rot}">${COLS[k].rot}<span class="seta">${ord?.col === k ? (ord.dir === 'desc' ? '↓' : '↑') : ''}</span></button></th>`).join('') + '<th></th>';
   const acao = (k) => U.tab === 'avenda' ? `<button class="btn btn-sm btn-dark" data-action="venderLote" data-lote="${k}">Vender</button>${bEdit(k)}` : vendidoTab ? `<button class="btn btn-sm btn-soft" data-action="devolverLote" data-lote="${k}">Devolução</button>${bEdit(k)}` : bEdit(k);
-  const rows = visO.map((g, k) => { const i = g.it; return `<tr class="clic" data-action="editarLote" data-lote="${k}">${cols.map(c => COLS[c].cel(i, g)).join('')}<td><div class="row-actions">${acao(k)}</div></td></tr>`; });
+  const rows = visO.map((g, k) => { const i = g.it; return `<tr class="clic${classeMargem(i)}" data-action="editarLote" data-lote="${k}">${cols.map(c => COLS[c].cel(i, g)).join('')}<td><div class="row-actions">${acao(k)}</div></td></tr>`; });
   const nCols = cols.length + 1;
   if (U.tab === 'anuncios') {
     if (!ML.anuncios && ML.status?.connected && !ML.carregandoAn) { ML.carregandoAn = true; mlCarregarAnuncios().then(() => { ML.carregandoAn = false; render(); }).catch(() => { ML.carregandoAn = false; }); }
@@ -1097,7 +1122,7 @@ function vEstoque() {
     ${vendidoTab ? select('estoque.mes', U.mes, [['', 'Todos os meses'], ...meses.map(m => [m, nomeMes(m)])], 'Mês da venda') : ''}
     <label class="check"><input type="checkbox" data-bind="estoque.agrupar" ${U.agrupar ? 'checked' : ''}> ${U.tab === 'avenda' ? 'Agrupar por SKU' : 'Agrupar unidades iguais'}</label>
     <button class="btn btn-sm btn-soft" style="margin-left:auto" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></div>
-  <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, i => i.custo))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span></div>
+  <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, i => i.custo))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
   <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${rows.join('') || vazioLinha(nCols)}</tbody></table></div>
   ${botaoMais(grupos.length, 'estoque.limite', U.limite)}</div>`;
 }
@@ -3050,9 +3075,9 @@ function vHoje() {
     <div class="hoje-bars">${A.horas.map((v, h) => `<div class="hoje-col ${ehHoje && h === agoraH - 1 ? 'agora' : ''}" title="${String(h).padStart(2, '0')}h: ${brl(v)} (dia anterior: ${brl(O1full.horas[h])})"><div class="o" style="height:${(O1full.horas[h] / max * 100).toFixed(1)}%"></div><div class="b" style="height:${(v / max * 100).toFixed(1)}%"></div></div>`).join('')}</div>
     <div class="hoje-eixo">${A.horas.map((_, h) => `<span>${h % 3 === 0 ? h : ''}</span>`).join('')}</div></section>
   <div class="grid-home"><div>
-    <section class="block"><div class="sec-head"><h2>Pedidos do dia</h2><span class="hint">${A.lista.length} no total · atualiza sozinho a cada minuto</span></div>
-    <div class="table-wrap livre"><table><thead><tr><th>Hora</th><th>Produto</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num">Custo</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th></tr></thead><tbody>
-    ${A.lista.map(x => { const cc = x.o.status === 'cancelled', t = x.est ? ' title="Estimado pelo custo médio do estoque (venda ainda não lançada)"' : '', e = x.est ? '<span class="hint"> est.</span>' : ''; return `<tr><td>${hhmm(x.o.date_created)}</td><td>${esc((x.it.title || '').slice(0, 70))}</td><td class="num">${x.q}</td><td class="num">${brl(x.v)}</td><td class="num"${t}>${cc ? '—' : brl(x.custo) + e}</td><td class="num ${x.luc < 0 ? 'neg' : ''}"${t}>${cc ? '—' : brl(x.luc)}</td><td class="num ${x.mg < 0 ? 'neg' : ''}"${t}>${cc ? '—' : pct(x.mg) + e}</td><td>${x.o.status === 'cancelled' ? '<span class="chip c-red">Cancelada</span>' : x.lancado ? '<span class="chip c-green">Lançada no site</span>' : '<span class="chip c-orange">Revisar</span>'}</td></tr>`; }).join('') || vazioLinha(8, 'Nenhum pedido neste dia.')}
+    <section class="block"><div class="sec-head"><h2>Pedidos do dia</h2><span class="hint">${A.lista.length} no total · Lucro = valor − taxas do ML − custo do produto · atualiza sozinho a cada minuto</span></div>
+    <div class="table-wrap livre"><table><thead><tr><th>Hora</th><th>Produto</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num" title="Tarifa de venda + frete que o Mercado Livre desconta">Taxas ML</th><th class="num" title="O que você pagou pelo produto na compra (nota)">Custo do produto</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th></tr></thead><tbody>
+    ${A.lista.map(x => { const cc = x.o.status === 'cancelled', t = x.est ? ' title="Estimado pelo custo médio do estoque (venda ainda não lançada)"' : '', e = x.est ? '<span class="hint"> est.</span>' : ''; return `<tr><td>${hhmm(x.o.date_created)}</td><td>${esc((x.it.title || '').slice(0, 70))}</td><td class="num">${x.q}</td><td class="num">${brl(x.v)}</td><td class="num" title="Tarifa de venda + frete">${cc || x.luc == null ? '—' : brl(x.v - x.custo - x.luc)}</td><td class="num"${t}>${cc ? '—' : brl(x.custo) + e}</td><td class="num ${x.luc < 0 ? 'neg' : ''}"${t}>${cc ? '—' : brl(x.luc)}</td><td class="num ${x.mg < 0 ? 'neg' : ''}"${t}>${cc ? '—' : pct(x.mg) + e}</td><td>${x.o.status === 'cancelled' ? '<span class="chip c-red">Cancelada</span>' : x.lancado ? '<span class="chip c-green">Lançada no site</span>' : '<span class="chip c-orange">Revisar</span>'}</td></tr>`; }).join('') || vazioLinha(9, 'Nenhum pedido neste dia.')}
     </tbody></table></div></section></div>
   <div><section class="block"><div class="sec-head"><h2>Mais vendidos</h2></div>
     ${top.length ? top.map(([t, x]) => `<div class="bar-row"><div class="bar-name"><span>${esc(t.slice(0, 44))}</span></div><div></div><div class="bar-n">${x.q}</div></div>`).join('') : '<p class="hint">Sem vendas neste dia.</p>'}
@@ -4927,6 +4952,11 @@ document.addEventListener('change', e => {
     atualizarMargemCompra(tr);
   }
   const el = e.target;
+  if (el.dataset.mg) {
+    const v = parseFloat(String(el.value).replace(',', '.'));
+    if (isFinite(v) && v >= 0 && v <= 100) { DB.config[el.dataset.mg] = v / 100; const M = metasMargem(); if (M.meta < M.min) DB.config[el.dataset.mg === 'margemMin' ? 'margemMeta' : 'margemMin'] = v / 100; commit('Metas de margem'); }
+    render(); return;
+  }
   if (el.dataset.bind && (el.tagName === 'SELECT' || el.type === 'checkbox')) {
     setPath(UI, el.dataset.bind, el.type === 'checkbox' ? el.checked : el.value);
     resetLimite();
