@@ -2393,7 +2393,8 @@ function cardAnuncios() {
   const diverge = l => l.p && l.a.status === 'active' && l.a.qtd !== l.c.cota;
   const prej = l => l.a.status === 'active' && l.mg && l.mg.lucro < 0;
   const cont = { ativos: todos.filter(l => l.a.status === 'active').length, pausados: todos.filter(l => l.a.status === 'paused').length, divergentes: todos.filter(diverge).length, prejuizo: todos.filter(prej).length };
-  const linhas = todos.filter(l => f === 'ativos' ? l.a.status === 'active' : f === 'pausados' ? l.a.status === 'paused' : f === 'divergentes' ? diverge(l) : f === 'prejuizo' ? prej(l) : true);
+  const bq = norm(UI.estoque.anQ || '');
+  const linhas = todos.filter(l => !bq || norm(`${l.a.titulo || ''} ${l.a.item_id || ''} ${l.a.sku || ''} ${l.p?.sku ?? ''} ${l.p?.nome || ''} ${l.p?.fabricante || ''}`).includes(bq)).filter(l => f === 'ativos' ? l.a.status === 'active' : f === 'pausados' ? l.a.status === 'paused' : f === 'divergentes' ? diverge(l) : f === 'prejuizo' ? prej(l) : true);
   const off = ML.ocupado || !s?.connected ? 'disabled' : '';
   const chipSt = st => st === 'active' ? '<span class="chip c-green">Ativo</span>' : st === 'paused' ? '<span class="chip c-orange">Inativo</span>' : `<span class="chip">${esc(st || '—')}</span>`;
   const filtro = (k, rotulo) => `<button class="btn btn-sm ${f === k ? 'btn-dark' : 'btn-soft'}" data-action="set" data-path="estoque.anFiltro" data-value="${f === k ? 'todos' : k}" aria-pressed="${f === k}">${rotulo} (${cont[k]})</button>`;
@@ -2407,6 +2408,7 @@ function cardAnuncios() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-action="mlAnuncios" ${off}>Atualizar anúncios do ML</button>
         <button class="btn btn-dark" data-action="mlEnviarEstoque" ${ML.anuncios?.length && !ML.ocupado ? '' : 'disabled'}>Enviar estoque de todos os anúncios ativos...</button></div>
+      <div style="flex:1;min-width:220px;max-width:420px">${campoBusca('an-q', 'estoque.anQ', UI.estoque.anQ || '', 'Buscar anúncio por nome, SKU ou MLB...')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${filtro('ativos', 'Ativos')}${filtro('pausados', 'Pausados')}${filtro('divergentes', 'Divergentes')}${filtro('prejuizo', 'Prejuízo')}</div></div>
     ${ML.anunciosMsg ? `<p class="hint" style="margin:8px 0 0">${esc(ML.anunciosMsg)}</p>` : ''}${tabela}</div>`;
 }
