@@ -1,4 +1,4 @@
-import { autenticar, cors, db, freteDe, getAccess, linhaPedido, urlConectar } from "../_shared/ml.ts";
+import { autenticar, comprimir, cors, db, freteDe, getAccess, linhaPedido, urlConectar } from "../_shared/ml.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -278,7 +278,7 @@ async function devolucoes(limite: number) {
           : !o.envio_status || Date.now() - Date.parse(o.date_created) > 30 * 86_400_000,
         sem_reclamacao: !c, consultado: new Date().toISOString(),
       };
-      const { error: e2 } = await db.from("ml_orders").update({ devolucao: dev }).eq("id", o.id);
+      const { error: e2 } = await db.from("ml_orders").update({ devolucao: dev, synced_at: new Date().toISOString() }).eq("id", o.id);
       if (e2) throw e2;
       feitos++;
     } catch (e) { erros.push(`${o.id}: ${(e as Error).message}`); }
@@ -306,12 +306,12 @@ async function cobrancasAgendado() {
 }
 
 // Status do envio dos pedidos que ainda não saíram (para o estoque "separado"): atualiza em lotes pequenos
-async function envios(limite: number) {
+async function envios(limite: number, soAbertos = false) {
   const { token } = await getAccess();
   const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const { data: pend, error } = await db.from("ml_orders").select("id, shipping_id")
     .not("shipping_id", "is", null).gte("date_created", desde)
-    .or("envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship,shipped)")
+    .or(soAbertos ? "envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship)" : "envio_status.is.null,envio_status.in.(pending,handling,ready_to_ship,shipped)")
     .order("date_created", { ascending: false }).limit(limite);
   if (error) throw error;
   let feitos = 0;
@@ -452,14 +452,20 @@ async function pendenciasMl() {
 // Só lê o ML e grava o cache; não tem nenhuma ação destrutiva, e tem limite de uma rodada a cada 20 minutos.
 async function agendado() {
   const { data } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_agendado").maybeSingle();
-  if (data?.valor && Date.now() - Date.parse(data.valor) < 20 * 60_000) return { pulou: "rodou há menos de 20 minutos" };
+  // roda de 5 em 5 minutos (pg_cron do Supabase; o GitHub Actions fica de reserva): parte rápida sempre, parte pesada a cada 25 min
+  if (data?.valor && Date.now() - Date.parse(data.valor) < 4 * 60_000) return { pulou: "rodou há menos de 4 minutos" };
   await db.from("bo_kv").upsert({ chave: "ultimo_agendado", valor: new Date().toISOString() });
-  const out: Record<string, unknown> = {};
+  const { data: pes } = await db.from("bo_kv").select("valor").eq("chave", "ultimo_agendado_pesado").maybeSingle();
+  const pesado = !pes?.valor || Date.now() - Date.parse(pes.valor) >= 25 * 60_000;
+  if (pesado) await db.from("bo_kv").upsert({ chave: "ultimo_agendado_pesado", valor: new Date().toISOString() });
+  const out: Record<string, unknown> = { pesado };
   const passo = async (nome: string, f: () => Promise<unknown>) => { try { out[nome] = await f(); } catch (e) { out[`${nome}_erro`] = String((e as Error).message ?? e).slice(0, 160); } };
-  await passo("pedidos", () => sync(new Date(Date.now() - 3 * 86_400_000).toISOString(), new Date().toISOString()));
-  await passo("pedidos_mudados", () => sync(new Date(Date.now() - 2 * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
+  const dias = pesado ? 3 : 1;
+  await passo("pedidos", () => sync(new Date(Date.now() - dias * 86_400_000).toISOString(), new Date().toISOString()));
+  await passo("pedidos_mudados", () => sync(new Date(Date.now() - (pesado ? 2 : 0.25) * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
+  await passo("envios", () => pesado ? envios(80) : envios(50, true));   // rápida: só os que ainda não saíram (o que alimenta "Para enviar")
+  if (!pesado) return out;
   await passo("fretes", async () => { let r = { feitos: 0, restantes: 0 }; for (let k = 0; k < 3; k++) { r = await fretes(60); if (!r.restantes || !r.feitos) break; } return r; });
-  await passo("envios", () => envios(80));
   await passo("devolucoes", () => devolucoes(15));
   await passo("cobrancas", () => cobrancasAgendado());
   await passo("anuncios", async () => {
@@ -486,7 +492,8 @@ async function agendado() {
   return out;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(async (req) => comprimir(req, await atender(req)));
+async function atender(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method === "POST") {
     const peek = await req.clone().json().catch(() => ({}));
@@ -533,7 +540,7 @@ Deno.serve(async (req) => {
     if (action === "devolucoes") return json(await devolucoes(Math.min(Number(body.limite) || 15, 40)));
     if (action === "aplicar_custos") { const { data, error } = await db.rpc("bo_aplicar_custos"); if (error) throw error; return json({ pedidos: data }); }
     if (action === "fretes") return json(await fretes(Math.min(Number(body.limite) || 60, 100)));
-    if (action === "envios") return json(await envios(Math.min(Number(body.limite) || 40, 80)));
+    if (action === "envios") return json(await envios(Math.min(Number(body.limite) || 40, 80), !!body.abertos));
     if (action === "anuncios") return json(await anuncios());
     if (action === "pendencias_ml") return json(await pendenciasMl());
     if (action === "anuncio_status") return json(await statusAnuncio(String(body.item_id), String(body.status)));
@@ -544,6 +551,17 @@ Deno.serve(async (req) => {
       return json({ anuncios: data });
     }
     if (action === "estoque_ml") return json(await estoqueMl(Array.isArray(body.itens) ? body.itens : []));
+    // só os pedidos atualizados desde "desde" (com 3 min de folga para gravações em andamento); sem "desde", todos, em páginas
+    if (action === "list_desde") {
+      const desde = body.desde ? new Date(Date.parse(String(body.desde)) - 3 * 60_000).toISOString() : null;
+      const off = Number(body.offset) || 0;
+      // com "desde": os que mudaram, em ordem de sincronização; sem "desde" (carga completa): por id, que não muda durante a leitura
+      let q = desde ? db.from("ml_orders").select("*").gt("synced_at", desde).order("synced_at", { ascending: true }).range(off, off + 999)
+        : db.from("ml_orders").select("*").order("id", { ascending: true }).range(off, off + 999);
+      const { data, error } = await q;
+      if (error) throw error;
+      return json({ orders: data, ate: desde && data?.length ? data[data.length - 1].synced_at : (body.desde ?? null), agora: new Date().toISOString() });
+    }
     if (action === "list") {
       const off = Number(body.offset) || 0, lim = Math.min(Number(body.limit) || 1000, 1000);
       const { data, error } = await db.from("ml_orders").select("*")
@@ -556,4 +574,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
-});
+}

@@ -123,19 +123,36 @@ alter table ml_orders add column if not exists devolucao jsonb;
 -- Soma, por pedido, o que o ML desconta da própria venda (debitado YES/INAPPLICABLE; o que é pago por fora fica no DRE).
 -- CHARGE soma, BONUS (cancelamento da tarifa) subtrai. Código sem a 1ª letra: VVML/VVPRC/VVFNU = tarifa, FONPN/VVFN = parcelamento, XD* = frete.
 create or replace function bo_aplicar_custos() returns int language sql as $$
+  -- n_tarifa / n_parcel / n_frete: quantas linhas da fatura há de cada parte. Sem a linha da tarifa, o site usa a estimativa do pedido
+  -- (a fatura de um mês já fechado pode ter só o frete: o ML não entrega mais o detalhe depois que o período fecha).
   with c as (
     select order_id,
       coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) in ('VVML', 'VVPRC', 'VVFNU')), 0) tarifa,
       coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) like 'FONP%' or substr(subtipo, 2) = 'VVFN'), 0) parcel,
       coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) like 'XD%'), 0) frete,
-      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) not in ('VVML', 'VVPRC', 'VVFNU') and substr(subtipo, 2) not like 'FONP%' and substr(subtipo, 2) <> 'VVFN' and substr(subtipo, 2) not like 'XD%'), 0) outros,
+      coalesce(sum(case when tipo = 'BONUS' then -valor else valor end) filter (where substr(subtipo, 2) not in ('VVML', 'VVPRC', 'VVFNU', 'VVFN') and substr(subtipo, 2) not like 'FONP%' and substr(subtipo, 2) not like 'XD%'), 0) outros,
+      count(*) filter (where substr(subtipo, 2) = 'VVML') n_tarifa,
+      count(*) filter (where substr(subtipo, 2) like 'FONP%' or substr(subtipo, 2) = 'VVFN') n_parcel,
+      count(*) filter (where substr(subtipo, 2) like 'XD%') n_frete,
       count(*) linhas
     from ml_cobrancas where order_id is not null and coalesce(debitado, '?') <> 'NO' group by order_id
+  ), j as (
+    select order_id, jsonb_build_object('tarifa', tarifa, 'parcel', parcel, 'frete', frete, 'outros', outros, 'linhas', linhas,
+      'n_tarifa', n_tarifa, 'n_parcel', n_parcel, 'n_frete', n_frete) v from c
   ), upd as (
-    update ml_orders o set custos = jsonb_build_object('tarifa', c.tarifa, 'parcel', c.parcel, 'frete', c.frete, 'outros', c.outros, 'linhas', c.linhas)
-    from c where c.order_id = o.id
-      and o.custos is distinct from jsonb_build_object('tarifa', c.tarifa, 'parcel', c.parcel, 'frete', c.frete, 'outros', c.outros, 'linhas', c.linhas)
-    returning 1
+    update ml_orders o set custos = j.v from j where j.order_id = o.id and o.custos is distinct from j.v returning 1
   ) select count(*)::int from upd;
 $$;
 revoke execute on function bo_aplicar_custos() from public, anon, authenticated;
+
+-- Agendador confiável: o GitHub Actions rodava de ~6 em 6 horas (atrasa e pula). pg_cron chama a rotina de 5 em 5 minutos.
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+select cron.unschedule('ml-agendado') where exists (select 1 from cron.job where jobname = 'ml-agendado');
+select cron.schedule('ml-agendado', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://rjntddpjwqxxwmainogw.supabase.co/functions/v1/ml-sync',
+    headers := '{"content-type": "application/json"}'::jsonb,
+    body := '{"action": "agendado"}'::jsonb,
+    timeout_milliseconds := 120000);
+$$);
