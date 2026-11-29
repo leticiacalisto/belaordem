@@ -2865,7 +2865,11 @@ function custosML() {
   const freteDoEnvio = {};
   for (const [sid, g] of Object.entries(porEnvio)) {
     const comFat = g.filter(temFrete);
-    const total = comFat.length ? Math.max(0, sum(comFat, o => o.custos.frete) - sum(comFat, freteComprador)) : Number(g.find(o => o.frete_vendedor != null)?.frete_vendedor ?? 0);
+    // A fatura cobra o frete cheio ("Tarifa por envios: por sua conta e por conta do comprador"). A parte do comprador às vezes
+    // não vem no pagamento; o custo do vendedor no envio (frete_vendedor) é o que fica com você. Fatura maior que ele = parte do comprador.
+    const fv = g.find(o => o.frete_vendedor != null)?.frete_vendedor, fvN = fv == null ? null : Number(fv);
+    const fat = comFat.length ? Math.max(0, sum(comFat, o => o.custos.frete) - sum(comFat, freteComprador)) : null;
+    const total = fat == null ? (fvN ?? 0) : fvN != null && fat > fvN + 0.05 ? fvN : fat;
     const validos = g.filter(pedidoValido), base = validos.length ? validos : g, pesoT = sum(base, o => o.total_amount) || base.length;
     freteDoEnvio[sid] = { total, base: new Set(base.map(o => o.id)), pesoT, n: g.length };
   }
