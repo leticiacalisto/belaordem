@@ -2490,7 +2490,7 @@ function chipPagCompra(g) {
 function garantirPedidosML() {
   if (ML.pedidos || ML.hojeCarregando || ML.pedidosErro || !sessao()) return;
   ML.hojeCarregando = true;
-  mlChamar('status').then(async st => { ML.status = st; if (!st.connected) throw new Error('O Mercado Livre não está conectado.'); ML.pedidos = await mlListarTudo(); }).catch(e => { ML.pedidosErro = e.message || String(e); }).finally(() => { ML.hojeCarregando = false; if (['conciliacao', 'fluxo', 'vendas'].includes(UI.view)) render(); });
+  mlChamar('status').then(async st => { ML.status = st; if (!st.connected) throw new Error('O Mercado Livre não está conectado.'); ML.pedidos = await mlListarTudo(); }).catch(e => { ML.pedidosErro = e.message || String(e); }).finally(() => { ML.hojeCarregando = false; if (['conciliacao', 'fluxo', 'vendas', 'inicio'].includes(UI.view)) render(); });
 }
 function mlNaoLiberado() {
   garantirPedidosML();
@@ -3636,7 +3636,7 @@ async function mlPoll() {
       const apF = aplicarAnuncios(); if (r.novas + r.vinc + r.novas_boni + f + n + apF.mudou) commit();
       idb.set('pedidos', ML.pedidos); idb.set('pedidosAte', ML.pedidosAte);
       recalcPendencias();
-      if (['hoje', 'estoque', 'produtos'].includes(UI.view)) render();
+      if (['hoje', 'estoque', 'produtos', 'inicio'].includes(UI.view)) render();
     }
     if (!ML.pollEm || Date.now() - ML.pollEm > 300000) {
       ML.pollEm = Date.now();
@@ -3935,7 +3935,7 @@ async function mlAuto(opc = {}) {
     if (!ML.status.connected) return;
     ML.autoMsg = 'Sincronizando com o Mercado Livre...'; if (UI.view === 'config') render();
     // mostra já os pedidos guardados; se a sincronização travar, a tela não fica em "Carregando"
-    if (!ML.pedidos) { try { ML.pedidos = await mlListarTudo(); if (['hoje', 'config', 'vendas'].includes(UI.view)) render(); } catch (_) { /* segue para a sincronização */ } }
+    if (!ML.pedidos) { try { ML.pedidos = await mlListarTudo(); if (['hoje', 'config', 'vendas', 'inicio'].includes(UI.view)) render(); } catch (_) { /* segue para a sincronização */ } }
     await mlChamar('sync', { days: opc.dias || 10 });
     for (let k = 0; k < 6; k++) { const r = await mlChamar('fretes', { limite: 60 }); if (!r.restantes || !r.feitos) break; }
     try { await mlChamar('envios', { limite: 40 }); } catch (_) { /* função ainda sem a ação */ }
@@ -3962,7 +3962,7 @@ async function mlAuto(opc = {}) {
     mktAuto(); iniciarPoll(); recalcPendencias();
     if (partes.length || novosAvisos || semDesde) { commit(); }
     if (partes.length) { toast(`Mercado Livre: ${partes.join(', ')}${revisar ? ` · ${revisar} para revisar` : ''}`); }
-    else if (['config', 'estoque', 'produtos', 'hoje'].includes(UI.view)) render();
+    else if (['config', 'estoque', 'produtos', 'hoje', 'inicio'].includes(UI.view)) render();
   } catch (e) { ML.autoMsg = `Sincronização automática falhou: ${e.message}`; if (UI.view === 'config') render(); }
 }
 
