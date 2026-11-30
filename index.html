@@ -141,6 +141,7 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .mm-metas{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .mm-barra{height:12px;border-radius:6px;background:#e9e3f7;margin:14px 0 8px;overflow:hidden}.mm-barra span{display:block;height:100%;border-radius:6px}
 .mm-pe{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tb-rp td,.tb-rp th{padding:8px 8px}.tb-rp td.rp-nome{white-space:normal;min-width:180px}.tb-rp th{white-space:normal}
 .ic-btn{display:inline-flex;align-items:center;gap:6px;padding:0 12px}.ic-btn.on{border-color:var(--accent);color:var(--accent-ink)}
 .filtro-chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);color:var(--accent-ink)}.filtro-chip .btn-link{font-size:16px;line-height:1}
 .kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.k6{grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -1090,7 +1091,7 @@ function modalReposicao() {
   const fmtM = m => m >= 10 ? Math.round(m) : String(Math.round(m * 10) / 10).replace('.', ',');
   const linhas = lista.map(x => `<tr data-rp="${x.id}">
       ${R.arquivados ? '' : `<td><input type="checkbox" class="rp-sel" data-id="${x.id}" ${R.fora[x.id] ? '' : 'checked'} aria-label="Cotar ${esc(x.nome)}"></td>`}
-      <td>${esc(x.nome)}</td><td class="num ${x.disp ? '' : 'neg'}">${x.disp}</td><td class="num">${fmtM(x.media)}</td><td class="num"><b>${x.sug}</b></td>
+      <td class="rp-nome">${esc(x.nome)}</td><td class="num ${x.disp ? '' : 'neg'}">${x.disp}</td><td class="num">${fmtM(x.media)}</td><td class="num"><b>${x.sug}</b></td><td class="num">${(u => u ? `${brl(u.preco)}<div class="hint">${fdata(u.d).slice(0, 5)} · ${esc((u.forn || '').slice(0, 14))}</div>` : '—')(ultimaCompra(x.id))}</td>
       ${R.arquivados ? '' : `<td class="num"><input class="rp-qtd" data-id="${x.id}" inputmode="numeric" placeholder="${x.sug}" value="${R.qtd[x.id] ?? ''}" style="width:72px;text-align:right" aria-label="Quantidade para cotar"></td>`}
       <td style="position:relative">${R.arquivados ? `<button class="btn btn-sm btn-soft" data-action="reporRestaurar2" data-id="${x.id}">Voltar a repor</button>` : `<button class="ghost-ic" data-action="rpMenu" data-id="${x.id}" aria-label="Mais opções">⋯</button>`}</td></tr>`).join('');
   const nArq = todos.filter(x => x.arq).length;
@@ -1098,7 +1099,7 @@ function modalReposicao() {
     titulo: R.arquivados ? 'Reposição: itens arquivados' : 'Sugestões de reposição', largura: 920,
     rodape: R.arquivados ? `<button class="btn" data-action="rpArquivados">Voltar às sugestões</button>` : `<button class="btn" data-action="rpArquivados">Arquivados (${nArq})</button><button class="btn btn-dark" data-action="rpCopiar">${ic('clipboard', 16)} Copiar pedido de cotação</button>`,
     corpo: `${R.arquivados ? '<p class="hint">Produtos marcados como "Não irei repor". Eles não aparecem nas sugestões nem na cotação.</p>' : '<p class="hint">Compra toda sexta: a sugestão cobre cerca de uma semana e meia de vendas, descontado o que já tem. Marque o que vai cotar; em <b>Cotação</b>, digite outra quantidade se quiser (em branco usa a sugestão).</p>'}
-      ${lista.length ? `<div class="table-wrap livre" style="max-height:58vh;overflow:auto;margin-top:10px"><table><thead><tr>${R.arquivados ? '' : '<th><input type="checkbox" class="rp-todos" checked aria-label="Selecionar todos"></th>'}<th>Produto</th><th class="num">Em estoque</th><th class="num">Média/semana</th><th class="num">Sugestão</th>${R.arquivados ? '' : '<th class="num">Cotação</th>'}<th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<p class="empty-note">${R.arquivados ? 'Nenhum item arquivado.' : 'Nada para repor agora.'}</p>`}`,
+      ${lista.length ? `<div class="table-wrap livre" style="max-height:58vh;overflow-y:auto;overflow-x:hidden;margin-top:10px"><table class="tb-rp"><thead><tr>${R.arquivados ? '' : '<th><input type="checkbox" class="rp-todos" checked aria-label="Selecionar todos"></th>'}<th>Produto</th><th class="num">Estoque</th><th class="num">Média/sem.</th><th class="num">Sugestão</th><th class="num" title="Preço pago na última compra (sem bonificação)">Última compra</th>${R.arquivados ? '' : '<th class="num">Cotação</th>'}<th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<p class="empty-note">${R.arquivados ? 'Nenhum item arquivado.' : 'Nada para repor agora.'}</p>`}`,
   });
   const raiz = $('#modal-root');
   raiz.addEventListener('input', e => { if (e.target.classList.contains('rp-qtd')) { const v = e.target.value.replace(/\D/g, ''); e.target.value = v; if (v === '') delete R.qtd[e.target.dataset.id]; else R.qtd[e.target.dataset.id] = +v; } });
@@ -1159,7 +1160,7 @@ function vInicio() {
   ${pageHead('Dashboard', dataLonga, `<button class="btn" data-action="novaCompra">Registrar compra</button><button class="btn btn-dark" data-action="novaVenda">${ic('plus', 18)} Nova venda</button>`)}
       <div class="card" style="margin-bottom:22px"><div class="kpis k6">
         ${(b => `<div class="kpi clic" data-action="go" data-view="vendas" role="button" tabindex="0" title="Como no painel do Mercado Livre: inclui canceladas e devoluções"><div class="kpi-l">Vendas brutas ML</div><div class="kpi-v">${brl(b.v)}</div><div class="kpi-s">${plural(b.un, 'unidade', 'unidades')} · com canceladas e devoluções</div></div>`)((ML.pedidos?.length ? brutasML(mes, '')[mes] : null) || { v: 0, un: 0 })}
-        <div class="kpi clic" data-action="go" data-view="hoje" role="button" tabindex="0"><div class="kpi-l">Vendas hoje</div><div class="kpi-v">${hojeN}</div><div class="kpi-s">${plural(semN, 'unidade', 'unidades')} na semana</div></div>
+        <div class="kpi clic" data-action="go" data-view="hoje" role="button" tabindex="0"><div class="kpi-l">Vendas do dia</div>${(d => `<div class="kpi-v">${brl(d.bruto)}</div><div class="kpi-s">${plural(d.un, 'unidade', 'unidades')} · ${plural(d.pedidos, 'pedido', 'pedidos')} no ML hoje</div>`)(resumoDia(h))}</div>
         <div class="kpi clic" data-action="go" data-view="vendas" role="button" tabindex="0"><div class="kpi-l">Faturamento</div><div class="kpi-v">${brl(cmes.bruta)}</div><div class="kpi-s">${MESES[agora.getMonth()]} · ${plural(xm.un, 'unidade', 'unidades')}</div></div>
         <div class="kpi clic" data-action="go" data-view="dre" role="button" tabindex="0"><div class="kpi-l">Lucro bruto</div><div class="kpi-v">${brl(cmes.lb)}</div><div class="kpi-s">margem ${pct(cmes.bruta ? cmes.lb / cmes.bruta : null)}</div></div>
         <div class="kpi clic" data-action="go" data-view="dre" role="button" tabindex="0"><div class="kpi-l">Lucro líquido</div><div class="kpi-v ${cmes.ll < 0 ? 'neg' : ''}">${brl(cmes.ll)}</div><div class="kpi-s">depois de tudo no mês</div></div>
@@ -5592,7 +5593,7 @@ const ACOES = {
   rpCopiar: async () => {
     const R = UI.repor, l = dadosReposicao().filter(x => !x.arq && !R.fora[x.id]).map(x => ({ ...x, q: R.qtd[x.id] ?? x.sug })).filter(x => x.q > 0);
     if (!l.length) return toast('Selecione ao menos um item com quantidade.', true);
-    const txt = `Olá, tudo bem? Gostaria de fazer uma cotação para os seguintes itens:\n\n${l.map(x => `- ${x.q} ${x.q === 1 ? 'unidade' : 'unidades'} de ${x.nome}`).join('\n')}\n\nObrigada!`;
+    const txt = `Olá, tudo bem? Gostaria de fazer uma cotação para os seguintes itens:\n\n${l.map(x => `- ${x.q} ${x.q === 1 ? 'unidade' : 'unidades'} de ${x.nome}`).join('\n')}\n\nObrigado!`;
     try { await navigator.clipboard.writeText(txt); }
     catch (e) { const t = document.createElement('textarea'); t.value = txt; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) return toast('Não foi possível copiar.', true); }
     toast(`Pedido de cotação copiado: ${plural(l.length, 'item', 'itens')}`);
