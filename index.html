@@ -133,6 +133,8 @@ h1{font-size:24px;font-weight:500;letter-spacing:-.01em;margin:0}
 .kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .hist-links{display:inline-flex;gap:6px;align-items:center;font-size:14px}.hist-links .btn-link.on{font-weight:600;text-decoration:underline}
 .tb-an td{white-space:normal}.tb-an td.num,.tb-an td.nw{white-space:nowrap}.tb-an th{padding:10px 8px}.tb-an td{padding:8px 8px}
+.tb-ped th{white-space:normal;padding:10px 7px;vertical-align:bottom}.tb-ped td{padding:9px 7px}.tb-ped td.prod{white-space:normal;min-width:170px;line-height:1.35}
+.chip-btn{border:0;cursor:pointer;font:inherit;font-size:12.5px}.chip-btn:hover{filter:brightness(.95);text-decoration:underline}
 .parabens{background:linear-gradient(135deg,#fffbef,#fff4d2);border:1px solid #f5e1a6;border-radius:14px;padding:12px 16px;margin-bottom:12px;color:#5c4300}
 .share{display:inline-block;width:60px;height:6px;border-radius:3px;background:#efeaf9;margin-right:8px;vertical-align:middle;overflow:hidden}.share span{display:block;height:100%;background:var(--accent)}
 .mini-list li.clic{cursor:pointer}.mc-varp{white-space:normal;max-width:240px;margin-top:3px;font-size:12px}
@@ -3747,6 +3749,22 @@ function resumoDia(data, ateHora = 24) {
   r.lista.sort((a, b) => b.o.date_created.localeCompare(a.o.date_created));
   return r;
 }
+/* Por que um pedido do ML ainda não foi lançado: o estado da conferência (mlAnalisar) por número do pedido */
+function estadosPedidosML() { const m = {}; for (const l of mlAnalisar()) if (!m[l.o.id] || l.estado !== 'ja') m[l.o.id] = l; return m; }
+const MOTIVO_REV = {
+  semprod: ['Vincular anúncio', 'O anúncio não está ligado a nenhum produto do site. Clique para vincular.'],
+  semestoque: ['Sem estoque', 'Não há unidade à venda desse produto no site (compra não lançada ou bonificação). Clique para conferir.'],
+  bonif: ['Bonificação', 'Produto de bonificação: clique para conferir e lançar.'],
+  revisar: ['Revisar', 'Parte do pedido já foi lançada: clique para conferir.'],
+  prov: ['Confirmar', 'Parece a mesma venda já lançada à mão: clique para confirmar.'],
+  dup: ['Lançando…', 'Já lançada à mão: a próxima sincronização liga ao pedido. Clique para conferir agora.'],
+  nova: ['Lançando…', 'Venda nova: a próxima sincronização dá baixa no estoque. Clique para lançar agora.'],
+};
+function chipRevisar(id, est) {
+  const l = est[id], [txt, dica] = MOTIVO_REV[l?.estado] || ['Revisar', 'Clique para conferir os pedidos do Mercado Livre.'];
+  const cor = l?.estado === 'semprod' || l?.estado === 'semestoque' ? 'c-red' : 'c-orange';
+  return `<button class="chip chip-btn ${cor}" data-action="${l?.estado === 'semprod' ? 'mlVincular' : 'mlConferir'}" title="${esc(dica)}">${txt} ›</button>`;
+}
 const deltaHtml = (a, b, rot) => { if (!b) return `<div class="hoje-delta flat">${rot}: —</div>`; const p = (a - b) / b; return `<div class="hoje-delta ${p > 0.005 ? 'up' : p < -0.005 ? 'down' : 'flat'}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p * 100).toFixed(0)}% ${rot}</div>`; };
 function vHoje() {
   if (!ML.pedidos) {
@@ -3764,6 +3782,7 @@ function vHoje() {
   const kpi = (l, v, extra = '') => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${extra}</div>`;
   const top = Object.entries(A.prod).sort((a, b) => b[1].v - a[1].v).slice(0, 8);
   const hrS = new Date().getHours(), saudS = hrS < 12 ? 'Bom dia' : hrS < 18 ? 'Boa tarde' : 'Boa noite';
+  const estML = A.lista.some(x => !x.lancado && x.o.status !== 'cancelled') ? estadosPedidosML() : {};
   return `<div class="page">${pageHead(ehHoje ? `${saudS} 👋` : 'Vendas do dia', ehHoje ? `Vendas do dia · ${tit}` : tit, `<button class="btn ${d === hojeS ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${hojeS}">Hoje</button><button class="btn ${d === ont && !ehHoje && addDias(hojeS, -1) === d ? 'btn-dark' : ''}" data-action="hojeDia" data-dia="${addDias(hojeS, -1)}">Ontem</button><input class="sel" type="date" value="${d}" max="${hojeS}" data-bind="hoje.data" aria-label="Escolher o dia">`)}
   <div class="card block" style="margin-bottom:22px"><div class="hoje-grid">
     ${kpi('Vendas brutas', brl(A.bruto), deltaHtml(A_h.bruto, O1.bruto, rotOnt) + deltaHtml(A_h.bruto, S1.bruto, rotSem))}
@@ -3781,8 +3800,8 @@ function vHoje() {
     <div class="hoje-eixo">${A.horas.map((_, h) => `<span>${h % 3 === 0 ? h : ''}</span>`).join('')}</div></section>
   <div class="grid-home"><div>
     <section class="block"><div class="sec-head"><h2>Pedidos do dia</h2><span class="hint">${A.lista.length} no total · Lucro = valor − taxas do ML − custo do produto · atualiza sozinho a cada minuto</span></div>
-    <div class="table-wrap livre"><table><thead><tr><th>Hora</th><th>Produto</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num" title="Tarifa de venda + frete que o Mercado Livre desconta">Taxas ML</th><th class="num" title="Custo médio do produto nas unidades que ainda estão em estoque">Custo do produto</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th></tr></thead><tbody>
-    ${A.lista.map(x => { const cc = x.o.status === 'cancelled', t = x.est ? ' title="Estimado pelo custo médio do estoque (venda ainda não lançada)"' : '', e = x.est ? '<span class="hint"> est.</span>' : ''; return `<tr><td>${hhmm(x.o.date_created)}</td><td>${esc((x.it.title || '').slice(0, 70))}</td><td class="num">${x.q}</td><td class="num">${brl(x.v)}</td><td class="num" title="Tarifa de venda + frete">${cc || x.luc == null ? '—' : brl(x.v - x.custo - x.luc)}</td><td class="num"${t}>${cc ? '—' : brl(x.custo) + e}</td><td class="num ${x.luc < 0 ? 'neg' : ''}"${t}>${cc ? '—' : brl(x.luc)}</td><td class="num ${x.mg < 0 ? 'neg' : ''}"${t}>${cc ? '—' : pct(x.mg) + e}</td><td>${x.o.status === 'cancelled' ? '<span class="chip c-red">Cancelada</span>' : x.lancado ? '<span class="chip c-green">Lançada no site</span>' : '<span class="chip c-orange">Revisar</span>'}</td></tr>`; }).join('') || vazioLinha(9, 'Nenhum pedido neste dia.')}
+    <div class="table-wrap livre"><table class="tb-ped"><thead><tr><th>Hora</th><th>Produto</th><th class="num">Qtd</th><th class="num">Valor</th><th class="num" title="Tarifa de venda + frete que o Mercado Livre desconta">Taxas ML</th><th class="num" title="Custo médio do produto nas unidades que ainda estão em estoque">Custo do produto</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th></tr></thead><tbody>
+    ${A.lista.map(x => { const cc = x.o.status === 'cancelled', t = x.est ? ' title="Estimado pelo custo médio do estoque (venda ainda não lançada)"' : '', e = x.est ? '<span class="hint"> est.</span>' : ''; return `<tr><td>${hhmm(x.o.date_created)}</td><td class="prod">${esc(x.it.title || '')}</td><td class="num">${x.q}</td><td class="num">${brl(x.v)}</td><td class="num" title="Tarifa de venda + frete">${cc || x.luc == null ? '—' : brl(x.v - x.custo - x.luc)}</td><td class="num"${t}>${cc ? '—' : brl(x.custo) + e}</td><td class="num ${x.luc < 0 ? 'neg' : ''}"${t}>${cc ? '—' : brl(x.luc)}</td><td class="num ${x.mg < 0 ? 'neg' : ''}"${t}>${cc ? '—' : pct(x.mg) + e}</td><td>${x.o.status === 'cancelled' ? '<span class="chip c-red">Cancelada</span>' : x.lancado ? '<span class="chip c-green">Lançada no site</span>' : chipRevisar(x.o.id, estML)}</td></tr>`; }).join('') || vazioLinha(9, 'Nenhum pedido neste dia.')}
     </tbody></table></div></section></div>
   <div><section class="block"><div class="sec-head"><h2>Mais vendidos</h2></div>
     ${top.length ? top.map(([t, x]) => `<div class="bar-row"><div class="bar-name"><span>${esc(t.slice(0, 44))}</span></div><div></div><div class="bar-n">${x.q}</div></div>`).join('') : '<p class="hint">Sem vendas neste dia.</p>'}
