@@ -4433,10 +4433,15 @@ function listaSemProdutoNota(sem, onde) {
     ${nomes.length > 1 ? `<div style="margin:8px 0 4px"><button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="todos">${ic('plus', 16)} Criar todos os que faltam</button></div>` : ''}
     <div style="display:grid;gap:6px;margin-top:6px">${sem.map((it, k) => nomes.includes(it) ? `<div data-semk="${k}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>• ${esc(it.nome)}${it.ean ? ` · EAN ${esc(it.ean)}` : ''}${it.ncm ? ` · NCM ${esc(it.ncm)}` : ''}</span><span style="display:flex;gap:6px;flex-wrap:wrap">${(pp => pp ? `<button type="button" class="btn btn-sm btn-soft" data-action="vincularProdNota" data-onde="${onde}" data-k="${k}" data-prod="${esc(pp.id)}" title="Guarda o EAN da nota neste produto: nas próximas notas ele é achado sozinho">É o mesmo que "${esc(pp.nome.slice(0, 34))}"</button>` : '')(produtoParecido(it))}<button type="button" class="btn btn-sm btn-soft" data-action="criarProdNota" data-onde="${onde}" data-k="${k}">${ic('plus', 16)} Criar produto</button></span></div>` : '').join('')}</div></div>`;
 }
+/* Fabricante já conhecido que aparece no nome, só como palavra inteira ("POMADA" não é do fabricante "ADA") */
+function fabricanteNoNome(nome) {
+  const pal = t => ` ${norm(t).replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  return DB.config.fabricantes.find(x => pal(x).trim() && pal(nome).includes(pal(x))) || null;
+}
 /* Cria o produto com os dados da nota: nome, EAN, NCM, próximo SKU livre e o fabricante, se o nome trouxer um já conhecido */
 function criarProdutoDaNota(it) {
   const ja = acharProdutoXml(it); if (ja) return { p: ja, novo: false };
-  const fab = DB.config.fabricantes.find(x => x && norm(it.nome).includes(norm(x))) || null;
+  const fab = fabricanteNoNome(it.nome);
   const p = { id: uid(), nome: nomeSemLote(it.nome).slice(0, 120), sku: proximoSku(), fabricante: fab, tipos: [], ncm: it.ncm || '', ean: it.ean || '', eanAlt: [] };
   DB.produtos.push(p);
   return { p, novo: true };
@@ -4540,7 +4545,7 @@ function abrirCadastroXml(f) {
   if (f.i >= f.fila.length) { fecharModal(); modalNotasCompra(f.arquivos); return; }
   const it = f.fila[f.i];
   const skuSug = proximoSku();
-  const fabSug = DB.config.fabricantes.find(x => norm(it.nome).includes(norm(x))) || '';
+  const fabSug = fabricanteNoNome(it.nome) || '';
   const corpo = `<div class="info">Produto <b>${f.i + 1} de ${f.fila.length}</b> que está na nota e ainda não existe no site. Confira os dados e confirme.</div>
   <div class="form-grid" style="margin-top:12px">${campo('pr-nome', 'Nome', inputTxt('pr-nome', it.nome), 'full')}</div>
   <div class="form-grid">
