@@ -156,3 +156,17 @@ select cron.schedule('ml-agendado', '*/5 * * * *', $$
     body := '{"action": "agendado"}'::jsonb,
     timeout_milliseconds := 120000);
 $$);
+
+-- Concorrência no ML (12/12/2026): retrato diário de cada anúncio ativo contra os concorrentes.
+-- ml_concorrencia guarda o retrato mais recente (completo); ml_concorrencia_hist, um resumo por dia para o histórico de preços.
+create table if not exists ml_concorrencia (
+  item_id text primary key, checado timestamptz not null default now(), dados jsonb not null default '{}'::jsonb
+);
+alter table ml_concorrencia enable row level security;
+create table if not exists ml_concorrencia_hist (
+  item_id text not null, dia date not null, status text, meu_preco numeric(12,2), preco_ganhar numeric(12,2),
+  vencedor_preco numeric(12,2), menor_preco numeric(12,2), concorrentes int, qualidade int,
+  primary key (item_id, dia)
+);
+alter table ml_concorrencia_hist enable row level security;
+revoke all on ml_concorrencia, ml_concorrencia_hist from anon, authenticated;

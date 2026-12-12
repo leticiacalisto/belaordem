@@ -839,6 +839,7 @@ const UI = {
   encomendas: { tab: 'abertas', q: '' },
   hoje: { data: hojeISO() },
   mkt: { mes: '' },
+  concor: { filtro: 'todos', q: '' },
   dre: { ano: hojeISO().slice(0, 4), modo: 'ano', mes: '' },
   fin: { periodo: hojeISO().slice(0, 7) },
   envios: { tab: 'hoje' },
@@ -925,7 +926,7 @@ const vazioLinha = (cols, msg = 'Nenhum item encontrado.') => `<tr><td class="em
    ========================================================= */
 const NAV = [
   { sec: 'Gestão', itens: [['hoje', 'Vendas do dia', 'clock'], ['inicio', 'Dashboard', 'home'], ['produtos', 'Produtos', 'box'], ['estoque', 'Estoque', 'layers'], ['compras', 'Compras', 'truck'], ['rentabilidade', 'Lucro por produto', 'bars']] },
-  { sec: 'Vendas', itens: [['marketing', 'Marketing', 'megaphone'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
+  { sec: 'Vendas', itens: [['marketing', 'Marketing', 'megaphone'], ['concorrencia', 'Concorrência', 'search'], ['vendas', 'Vendas', 'cart'], ['fisicas', 'Vendas Físicas', 'store'], ['baixas', 'Baixas', 'baixa'], ['encomendas', 'Encomendas', 'clipboard']] },
   { sec: 'Financeiro', itens: [['financeiro', 'Resumo', 'pie'], ['dre', 'DRE', 'trend'], ['fluxo', 'Fluxo de caixa', 'wallet'], ['conciliacao', 'Conciliação', 'clipboard'], ['empresa', 'DRE da empresa', 'ext']] },
 ];
 function renderNav() {
@@ -997,6 +998,12 @@ function pendencias() {
   if (ML.autoMsg && ML.autoMsg.startsWith('Sincronização automática falhou')) add('ml-falha', 1, 'alta', 'Sincronização com o ML falhou', ML.autoMsg, 'go:config', 'Ver', false);
   if (ML.pendMl?.perguntas > 0) add('perguntas', ML.pendMl.perguntas, 'alta', `${plural(ML.pendMl.perguntas, 'pergunta sem resposta', 'perguntas sem resposta')} no ML`, 'Responder rápido ajuda a vender e a manter a reputação.', 'url:https://www.mercadolivre.com.br/perguntas/vendedor', 'Responder');
   if (ML.pendMl?.reclamacoes > 0) add('reclamacoes', ML.pendMl.reclamacoes, 'alta', `${plural(ML.pendMl.reclamacoes, 'reclamação aberta', 'reclamações abertas')} no ML`, 'Reclamação aberta afeta a reputação se passar do prazo.', 'url:https://www.mercadolivre.com.br/vendas/reclamacoes', 'Ver no ML');
+  // concorrência: anúncios perdendo o catálogo em que o preço para ganhar ainda dá lucro (carrega o retrato do dia em segundo plano)
+  if (!ML.concor && !ML.concorCarregando && sessao()) { ML.concorCarregando = true; setTimeout(concCarregar, 0); }
+  if (ML.concor?.atual?.length && ML.anuncios) {
+    const ganhaveis = concLinhas().filter(x => x.st === 'competing' && x.mgGanhar && x.mgGanhar.lucro > 0);
+    if (ganhaveis.length) add('concorrencia', ganhaveis.map(x => x.r.item_id).sort().join(','), 'media', `${plural(ganhaveis.length, 'anúncio perdendo', 'anúncios perdendo')} o catálogo, com lucro no preço para ganhar`, `Ex.: ${(ganhaveis[0].d.titulo || "").slice(0, 40)}: você ${brl(ganhaveis[0].meu)}, para ganhar ${brl(ganhaveis[0].ganhar)}.`, 'go:concorrencia', 'Ver');
+  }
   if (ML.pedidos?.length) {
     const L = mlAnalisar().filter(l => l.estado !== 'ja'), c = e => L.filter(l => l.estado === e).length;
     const lancar = c('nova') + c('dup') + c('bonif'), rev = c('semestoque') + c('semprod') + c('prov') + c('revisar');
@@ -5212,7 +5219,127 @@ function fecharBusca() { const b = $('#busca-global'); b.value = ''; renderBusca
 /* =========================================================
    Renderização e navegação
    ========================================================= */
-const VIEWS = { marketing: vMarketing, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, baixas: vBaixas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
+/* =========================================================
+   Concorrência: cada anúncio ativo contra os outros vendedores do ML (retrato diário feito no servidor a partir das 6h)
+   No catálogo, fotos e descrição são do produto (iguais para todos): quem ganha é preço, frete/Full, parcelamento, reputação e tipo de anúncio.
+   Fontes liberadas pelo ML: referência de preços (preços, títulos e vendidos dos concorrentes), disputa do catálogo, ranking e buscas em alta.
+   ========================================================= */
+const CONC_ST = { winning: ['c-green', 'Ganhando'], sharing_first_place: ['c-blue', 'Empatado em 1º'], competing: ['c-red', 'Perdendo'], listed: ['c-orange', 'Fora da disputa'], not_listed: ['c-orange', 'Fora da disputa'] };
+const concForaDisputa = x => x.st === 'fora' || x.st === 'not_listed' || x.st === 'listed';
+const CONC_EXTRA = { free_shipping: 'Frete grátis', fulfillment: 'Full', same_day_shipping: 'Envio no dia', shipping_collect: 'Coleta', free_installments: 'Parcelas sem juros', installments: 'Parcelamento', reputation: 'Reputação', price: 'Preço', listing_type: 'Tipo de anúncio', official_store: 'Loja oficial', delivery_time: 'Prazo de entrega' };
+const concExtra = id => CONC_EXTRA[id] || String(id || '').replace(/_/g, ' ');
+async function concCarregar() {
+  try {
+    const [r] = await Promise.all([mlChamar('concorrencia'), ML.anuncios ? null : mlCarregarAnuncios().catch(() => null)]);
+    ML.concor = { atual: r.atual || [], hist: r.hist || [] }; ML.concorErro = '';
+  } catch (e) { ML.concor = { atual: [], hist: [] }; ML.concorErro = e.message; }
+  ML.concorCarregando = false;
+  if (UI.view === 'concorrencia' || UI.view === 'inicio') render();
+}
+/* margem do meu anúncio num preço qualquer (taxa e frete do anúncio, custo médio do produto) */
+function concMargem(itemId, preco) {
+  const a = (ML.anuncios || []).find(x => x.item_id === itemId); if (!a || !preco) return null;
+  const p = anuncioProduto(a); if (!p) return null;
+  const custo = custoMedio(p.id); if (custo == null) return null;
+  const taxa = a.taxa_pct != null ? Number(a.taxa_pct) : DB.config.taxaPadrao, frete = freteEstimado(a, p).v, l = preco * (1 - taxa) - frete - custo;
+  return { lucro: l, margem: l / preco, custo };
+}
+function concLinhas() {
+  return (ML.concor?.atual || []).map(r => {
+    const d = r.dados || {}, a = (ML.anuncios || []).find(x => x.item_id === r.item_id);
+    const meu = Number(a?.preco ?? d.meu_preco) || null, ganhar = d.preco_ganhar != null ? Number(d.preco_ganhar) : null;
+    const st = d.catalogo ? (d.catalogo_status || 'sem') : 'fora';
+    return { r, d, a, meu, ganhar, st, mgMeu: concMargem(r.item_id, meu), mgGanhar: ganhar && st === 'competing' ? concMargem(r.item_id, ganhar) : null };
+  });
+}
+function vConcorrencia() {
+  if (!ML.concor) {
+    if (!ML.concorCarregando && sessao()) { ML.concorCarregando = true; concCarregar(); }
+    return `<div class="page">${pageHead('Concorrência', 'Carregando...')}</div>`;
+  }
+  const U = UI.concor, L = concLinhas();
+  const ult = (ML.concor.atual || []).reduce((m, r) => r.checado > m ? r.checado : m, '');
+  const n = k => L.filter(x => k === 'catalogo' ? x.d.catalogo : k === 'perdendo' ? x.st === 'competing' : k === 'ganhando' ? (x.st === 'winning' || x.st === 'sharing_first_place') : k === 'fora' ? concForaDisputa(x) : k === 'lucro' ? x.mgGanhar && x.mgGanhar.lucro > 0 : true).length;
+  const notas = L.map(x => x.d.qualidade?.nota).filter(v => v != null), notaMedia = notas.length ? Math.round(notas.reduce((a, b) => a + b, 0) / notas.length) : null;
+  const bal = (k, rot, v, sub) => `<div class="kpi clic ${U.filtro === k ? 'on' : ''}" data-action="set" data-path="concor.filtro" data-value="${k}" role="button" tabindex="0"><div class="kpi-l">${rot}</div><div class="kpi-v">${v}</div><div class="kpi-s">${sub}</div></div>`;
+  const baloes = `<div class="card" style="margin-bottom:18px"><div class="kpis k6">
+    ${bal('todos', 'Anúncios vistos', L.length, ult ? `retrato de ${fdata(ult.slice(0, 10))} ${ult.slice(11, 16)}` : 'aguardando a primeira rodada')}
+    ${bal('ganhando', 'Ganhando o catálogo', n('ganhando'), `de ${n('catalogo')} em catálogo`)}
+    ${bal('perdendo', 'Perdendo o catálogo', n('perdendo'), 'outro vendedor aparece no lugar')}
+    ${bal('lucro', 'Dá pra ganhar com lucro', n('lucro'), 'no preço para ganhar, ainda sobra lucro')}
+    ${bal('fora', 'Fora da disputa', n('fora'), 'não concorrem pelo 1º lugar do catálogo')}
+    <div class="kpi"><div class="kpi-l">Qualidade média</div><div class="kpi-v">${notaMedia ?? '—'}</div><div class="kpi-s">nota do ML (0 a 100)</div></div></div></div>`;
+  const q = norm(U.q || '');
+  const lista = L.filter(x => U.filtro === 'todos' || (U.filtro === 'perdendo' ? x.st === 'competing' : U.filtro === 'ganhando' ? (x.st === 'winning' || x.st === 'sharing_first_place') : U.filtro === 'fora' ? concForaDisputa(x) : U.filtro === 'lucro' ? x.mgGanhar && x.mgGanhar.lucro > 0 : true))
+    .filter(x => !q || norm(`${x.d.titulo} ${x.r.item_id}`).includes(q))
+    .sort((x, y) => ((x.st === 'competing') ? 0 : 1) - ((y.st === 'competing') ? 0 : 1) || (y.a?.vendidos || 0) - (x.a?.vendidos || 0));
+  const chipSt = x => x.st === 'fora' ? '<span class="chip">Sem catálogo</span>' : CONC_ST[x.st] ? `<span class="chip ${CONC_ST[x.st][0]}">${CONC_ST[x.st][1]}</span>` : '<span class="faint">—</span>';
+  const mgTxt = m => m ? `<span class="${m.lucro < 0 ? 'neg' : ''}" title="Lucro por unidade: ${brl(m.lucro)}">${pct(m.margem)}</span>` : '—';
+  const linhas = lista.map(x => {
+    const d = x.d, cs = d.concorrentes || d.parecidos || [], venc = d.vencedor;
+    const dif = x.meu && d.menor_preco ? (x.meu - d.menor_preco) / d.menor_preco : null;
+    return `<tr class="clic" data-action="concAbrir" data-item="${esc(x.r.item_id)}"><td>${esc((d.titulo || '').slice(0, 70))}<div class="hint">${esc(x.r.item_id)}${x.a?.vendidos ? ` · ${x.a.vendidos} vendidos` : ''}</div></td>
+      <td>${chipSt(x)}</td><td class="num">${brl(x.meu)}</td>
+      <td class="num">${x.ganhar != null && x.st === 'competing' ? `<b>${brl(x.ganhar)}</b>` : '—'}</td>
+      <td class="num">${venc ? `${brl(venc.preco)}${(venc.extras || []).length ? `<div class="hint">${venc.extras.map(concExtra).join(', ')}</div>` : ''}` : '—'}</td>
+      <td class="num">${d.menor_preco != null ? brl(d.menor_preco) : '—'}${dif != null && Math.abs(dif) >= 0.005 ? `<div class="hint ${dif > 0 ? 'neg' : ''}">você ${dif > 0 ? '+' : '−'}${pct(Math.abs(dif))}</div>` : ''}</td>
+      <td class="num">${d.referencia?.sugerido != null ? brl(d.referencia.sugerido) : '—'}<div class="hint">${cs.length} preços</div></td>
+      <td class="num">${mgTxt(x.mgMeu)}</td><td class="num">${mgTxt(x.mgGanhar)}</td>
+      <td class="num">${d.qualidade?.nota ?? '—'}</td></tr>`;
+  }).join('');
+  const nFora = L.filter(x => x.st === 'not_listed').length;
+  const avisoOpt = nFora ? `<div class="info" style="margin-bottom:12px"><b>${plural(nFora, 'anúncio está ligado', 'anúncios estão ligados')} a um produto de catálogo, mas fora da disputa.</b> Para o ML, ${nFora === 1 ? 'ele não concorre' : 'eles não concorrem'} pelo 1º lugar da página do produto (o ML responde "item not opted in"). Para disputar, é preciso entrar no catálogo pelo anúncio no ML (opção "Competir no catálogo" / "Participar do catálogo"). Depois disso, o preço para ganhar aparece aqui.</div>` : '';
+  const aviso = ML.concorErro ? `<div class="info neg" style="margin-bottom:12px">Não consegui carregar: ${esc(ML.concorErro)}</div>` : !L.length ? '<div class="info" style="margin-bottom:12px">A rotina passa por todos os anúncios ativos a partir das 6h, em lotes de poucos minutos. Os primeiros aparecem aqui em até 5 minutos.</div>' : '';
+  return `<div class="page">${pageHead('Concorrência', 'Seus anúncios contra os outros vendedores do Mercado Livre: preço, frete, reputação, qualidade e liderança do catálogo', `<button class="btn" data-action="concRecarregar">Recarregar</button>`)}
+    ${aviso}${avisoOpt}${baloes}
+    <div class="toolbar" style="margin-bottom:12px">${campoBusca('concor-q', 'concor.q', U.q || '', 'Buscar anúncio...')}</div>
+    <div class="card"><div class="table-wrap livre"><table><thead><tr><th>Anúncio</th><th>Catálogo</th><th class="num">Meu preço</th><th class="num" title="O preço que o ML diz que faz você ganhar o catálogo">Preço para ganhar</th><th class="num">Quem ganha</th><th class="num">Menor preço</th><th class="num" title="Preço que a referência de preços do ML sugere">Sugerido ML</th><th class="num" title="Margem no seu preço atual, pelo custo médio">Margem hoje</th><th class="num" title="Margem se você for para o preço para ganhar">Margem para ganhar</th><th class="num" title="Nota de qualidade do anúncio no ML">Qualidade</th></tr></thead>
+    <tbody>${linhas || vazioLinha(10, L.length ? 'Nenhum anúncio neste filtro.' : 'Ainda sem retrato.')}</tbody></table></div></div>
+    <p class="note">"Preço para ganhar" e "Sugerido ML" vêm do próprio ML (disputa do catálogo e referência de preços). No catálogo, o ML escolhe quem aparece primeiro por preço, frete grátis/Full, parcelamento, reputação e tipo de anúncio; fotos, descrição e título contam para a busca e para a conversão. As margens usam o custo médio, a taxa e o frete do anúncio. Nada muda sozinho: para mudar o preço, abra o anúncio e use Enviar valor.</p></div>`;
+}
+function modalConcorrencia(itemId) {
+  const x = concLinhas().find(y => y.r.item_id === itemId); if (!x) return;
+  const d = x.d, cs = d.concorrentes || [];
+  const hist = (ML.concor.hist || []).filter(h => h.item_id === itemId).slice(-30);
+  const extras = (d.meus_extras || []).filter(b => b.status !== 'not_apply');
+  const tabCat = cs.length ? `<h4 style="margin:16px 0 6px">Preços dos concorrentes (referência de preços do ML)</h4>
+    <div class="table-wrap livre"><table><thead><tr><th>Anúncio</th><th class="num">Preço</th><th class="num">vs. você</th><th class="num">Vendidos</th></tr></thead><tbody>
+    ${cs.map(c => { const dif = x.meu ? (c.preco - x.meu) : null, eu = dif != null && Math.abs(dif) < 0.005; return `<tr${eu ? ' style="background:#f4f0fb"' : ''}><td>${esc(c.titulo || '—')}${eu ? ' <span class="hint">(provavelmente você)</span>' : ''}</td><td class="num">${brl(c.preco)}</td><td class="num ${dif != null && dif < 0 ? 'neg' : ''}">${dif == null ? '—' : eu ? 'igual' : (dif > 0 ? '+' : '−') + brl(Math.abs(dif))}</td><td class="num">${c.vendidos != null ? c.vendidos.toLocaleString('pt-BR') : '—'}</td></tr>`; }).join('')}</tbody></table></div>` : '';
+  const ref = d.referencia ? `<div class="stat-row" style="margin-top:10px">
+      <div class="stat"><span>Preço sugerido pelo ML</span><b>${brl(d.referencia.sugerido)}</b><span class="hint">${(m => m ? `margem ${pct(m.margem)} · ${brl(m.lucro)}/un.` : '')(concMargem(itemId, d.referencia.sugerido))}</span></div>
+      <div class="stat"><span>Menor preço no ML</span><b>${brl(d.referencia.menor)}</b></div>
+      <div class="stat"><span>Preço fora do ML</span><b>${d.referencia.fora_ml != null ? brl(d.referencia.fora_ml) : '—'}</b></div>
+      <div class="stat"><span>Tarifa + frete (ML)</span><b>${brl((d.referencia.tarifa || 0) + (d.referencia.frete || 0))}</b><span class="hint">tarifa ${brl(d.referencia.tarifa)} · frete ${brl(d.referencia.frete)}</span></div></div>` : '';
+  const v = d.vencedor, meuF = d.meu || {};
+  const linhaCmp = (rot, a, b, maior = true) => { const pior = a != null && b != null && (maior ? a < b : a > b); return `<tr><td>${rot}</td><td class="num ${pior ? 'neg' : ''}">${a ?? '—'}</td><td class="num">${b ?? '—'}</td></tr>`; };
+  const simNao = b => b == null ? '—' : b ? 'sim' : 'não';
+  const tabPar = meuF.fotos != null ? `<h4 style="margin:16px 0 6px">Seu anúncio</h4><div class="stat-row">
+      <div class="stat"><span>Fotos</span><b class="${meuF.fotos < 5 ? 'neg' : ''}">${meuF.fotos}</b><span class="hint">o ML recomenda 5 ou mais</span></div>
+      <div class="stat"><span>Maior foto</span><b class="${meuF.foto_px && meuF.foto_px < 1200 ? 'neg' : ''}">${meuF.foto_px ? meuF.foto_px + ' px' : '—'}</b><span class="hint">1200 px ou mais dá zoom</span></div>
+      <div class="stat"><span>Descrição</span><b class="${meuF.descricao != null && meuF.descricao < 500 ? 'neg' : ''}">${meuF.descricao ?? '—'} letras</b></div>
+      <div class="stat"><span>Ficha técnica</span><b>${meuF.atributos} campos</b></div>
+      <div class="stat"><span>Envio</span><b>${meuF.full ? 'Full' : meuF.frete_gratis ? 'Frete grátis' : 'Comprador paga'}</b><span class="hint">${meuF.tipo === 'gold_pro' ? 'Premium' : 'Clássico'}</span></div></div>
+    ${v && v.preco ? `<p class="hint">Quem ganha o catálogo: ${brl(v.preco)}${(v.extras || []).length ? ` · ${v.extras.map(concExtra).join(', ')}` : ''}. Fotos e descrição dos outros vendedores o ML não libera pela API.</p>` : ''}` : '';
+  const pal = `${(d.palavras_faltando || []).length ? `<div class="info" style="margin:10px 0"><b>Palavras que os concorrentes usam no título e o seu não tem:</b> ${d.palavras_faltando.map(w => `<span class="chip">${esc(w.palavra)} <span class="hint">${w.em}</span></span>`).join(' ')}</div>` : ''}${(d.em_alta || []).length ? `<p class="hint" style="margin:6px 0"><b>Buscas em alta nesta categoria:</b> ${d.em_alta.map(esc).join(' · ')}</p>` : ''}`;
+  const qual = d.qualidade ? `<h4 style="margin:16px 0 6px">Qualidade do anúncio: ${d.qualidade.nota}${d.qualidade.nivel ? ` · ${esc(d.qualidade.nivel)}` : ''}</h4>${d.qualidade.falta.length ? `<ul style="margin:0 0 0 18px">${d.qualidade.falta.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : '<p class="hint">Nada pendente.</p>'}` : '';
+  const histTxt = hist.length > 1 ? `<h4 style="margin:16px 0 6px">Últimos dias</h4><div class="table-wrap livre"><table><thead><tr><th>Dia</th><th>Situação</th><th class="num">Meu preço</th><th class="num">Para ganhar</th><th class="num">Quem ganha</th><th class="num">Menor preço</th></tr></thead><tbody>${hist.slice().reverse().map(h => `<tr><td>${fdata(h.dia)}</td><td>${CONC_ST[h.status] ? `<span class="chip ${CONC_ST[h.status][0]}">${CONC_ST[h.status][1]}</span>` : '—'}</td><td class="num">${brl(h.meu_preco)}</td><td class="num">${h.preco_ganhar != null ? brl(h.preco_ganhar) : '—'}</td><td class="num">${h.vencedor_preco != null ? brl(h.vencedor_preco) : '—'}</td><td class="num">${h.menor_preco != null ? brl(h.menor_preco) : '—'}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const corpo = `<div class="info">${esc(d.titulo || '')}</div>
+    <div class="stat-row">
+      <div class="stat"><span>Catálogo</span><b>${d.catalogo ? (CONC_ST[d.catalogo_status] ? CONC_ST[d.catalogo_status][1] : '—') : 'Fora do catálogo'}</b></div>
+      <div class="stat"><span>Meu preço</span><b>${brl(x.meu)}</b><span class="hint">margem ${x.mgMeu ? pct(x.mgMeu.margem) : '—'}</span></div>
+      ${x.st === 'competing' ? `<div class="stat"><span>Preço para ganhar</span><b>${x.ganhar != null ? brl(x.ganhar) : '—'}</b><span class="hint ${x.mgGanhar && x.mgGanhar.lucro < 0 ? 'neg' : ''}">${x.mgGanhar ? `margem ${pct(x.mgGanhar.margem)} · ${brl(x.mgGanhar.lucro)}/un.` : 'sem custo para calcular'}</span></div>` : ''}
+      ${d.vencedor ? `<div class="stat"><span>Quem ganha</span><b>${brl(d.vencedor.preco)}</b><span class="hint">${[...(d.vencedor.extras || []).map(concExtra), d.vencedor.full ? 'Full' : '', d.vencedor.frete_gratis ? 'frete grátis' : '', d.vencedor.tipo === 'gold_pro' ? 'Premium' : d.vencedor.tipo === 'gold_special' ? 'Clássico' : ''].filter(Boolean).join(', ') || '—'}</span></div>` : ''}
+      ${d.ranking ? `<div class="stat"><span>Mais vendidos</span><b>${d.ranking.posicao}º</b><span class="hint">${esc(d.ranking.categoria || '')}</span></div>` : ''}
+      ${d.visitas ? `<div class="stat"><span>Suas visitas do catálogo</span><b>${esc({ maximum: 'máximas', medium: 'médias', minimum: 'mínimas' }[d.visitas] || d.visitas)}</b></div>` : ''}</div>
+    ${extras.length ? `<p style="margin:8px 0"><b>O que conta a seu favor ou falta:</b> ${extras.map(b => `<span class="chip ${b.status === 'boosted' ? 'c-green' : b.status === 'opportunity' ? 'c-orange' : ''}" title="${esc(b.texto || '')}">${concExtra(b.id)}${b.status === 'opportunity' ? ' (falta)' : ''}</span>`).join(' ')}</p>` : ''}
+    ${(d.motivos || []).length ? `<p class="hint">Motivos do ML: ${d.motivos.map(m => esc(String(m).replace(/_/g, ' '))).join(', ')}</p>` : ''}
+    ${d.catalogo_erro || d.concorrentes_erro ? `<p class="hint neg">${esc([d.catalogo_erro, d.concorrentes_erro].filter(Boolean).join(' · '))}</p>` : ''}
+    ${ref}${tabPar}${tabCat}${pal}${qual}${histTxt}
+    <p class="hint" style="margin-top:12px">Retrato de ${fdata(x.r.checado.slice(0, 10))} ${x.r.checado.slice(11, 16)} (UTC) · <a href="https://produto.mercadolivre.com.br/${itemId.replace('MLB', 'MLB-')}" target="_blank" rel="noopener">Abrir no Mercado Livre</a></p>`;
+  abrirModal({ titulo: 'Concorrência do anúncio', corpo, largura: 920,
+    rodape: `<button class="btn btn-soft" data-action="fecharModal">Fechar</button><button class="btn" data-action="concAtualizarItem" data-item="${esc(itemId)}">Atualizar agora</button>${x.a ? `<button class="btn btn-dark" data-action="concAbrirAnuncio" data-item="${esc(itemId)}">Abrir anúncio (mudar preço)</button>` : ''}` });
+}
+const VIEWS = { marketing: vMarketing, concorrencia: vConcorrencia, hoje: vHoje, inicio: vInicio, produtos: vProdutos, estoque: vEstoque, compras: vCompras, vendas: vVendas, fisicas: vFisicas, baixas: vBaixas, encomendas: vEncomendas, dre: vDRE, financeiro: vFinanceiro, fluxo: vFluxo, rentabilidade: vRentabilidade, conciliacao: vConciliacao, despesas: vFluxo, config: vConfig };
 function render() {
   CUSTO_MEDIO = null; CUSTO_DIA = null; CUSTO_BASE = null; HIST_COMPRAS = null;
   const a = document.activeElement;
@@ -5655,6 +5782,18 @@ const ACOES = {
   mlEnviarEstoque: () => modalEnviarEstoqueML(),
   mlLogEstoque: () => modalLogEstoqueML(),
   mlAbrirAnuncio: el => modalAnuncio(el.dataset.item),
+  concAbrir: el => modalConcorrencia(el.dataset.item),
+  concAbrirAnuncio: el => { fecharModal(); modalAnuncio(el.dataset.item); },
+  concRecarregar: () => { ML.concor = null; render(); },
+  concAtualizarItem: async el => {
+    const id = el.dataset.item; el.disabled = true; el.textContent = 'Atualizando...';
+    try {
+      const d = await mlChamar('concorrencia_item', { item_id: id });
+      const lst = ML.concor.atual, i = lst.findIndex(r => r.item_id === id), r = { item_id: id, checado: new Date().toISOString(), dados: d };
+      if (i >= 0) lst[i] = r; else lst.push(r);
+      fecharModal(); render(); modalConcorrencia(id); toast('Concorrência atualizada');
+    } catch (e) { el.disabled = false; el.textContent = 'Atualizar agora'; erro(e.message); }
+  },
   mlVincularAnuncio: el => {
     const p = produtoPorLabel(val('an-vinc')); if (!p) return erro('Escolha um produto da lista.');
     const mapa = (DB.config.mlMapa = DB.config.mlMapa || {});

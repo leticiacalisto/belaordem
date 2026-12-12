@@ -1,4 +1,5 @@
 import { autenticar, comprimir, cors, db, freteDe, getAccess, linhaPedido, urlConectar } from "../_shared/ml.ts";
+import { concorrenciaItem, concorrenciaLista, concorrenciaLote } from "./concorrencia.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -598,7 +599,8 @@ async function agendado() {
   await passo("pedidos", () => sync(new Date(Date.now() - dias * 86_400_000).toISOString(), new Date().toISOString()));
   await passo("pedidos_mudados", () => sync(new Date(Date.now() - (pesado ? 2 : 0.25) * 86_400_000).toISOString(), new Date().toISOString(), false, "date_last_updated"));
   await passo("envios", () => pesado ? envios(80) : envios(50, true));   // rápida: só os que ainda não saíram (o que alimenta "Para enviar")
-  if (!pesado) return out;
+  // concorrência: só nas rodadas leves (sobra tempo); um lote por vez, a partir das 6h, até passar por todos os anúncios ativos
+  if (!pesado) { await passo("concorrencia", () => concorrenciaLote()); return out; }
   await passo("fretes", async () => { let r = { feitos: 0, restantes: 0 }; for (let k = 0; k < 3; k++) { r = await fretes(60); if (!r.restantes || !r.feitos) break; } return r; });
   await passo("devolucoes", () => devolucoes(15));
   await passo("cobrancas", () => cobrancasAgendado());
@@ -697,6 +699,8 @@ async function atender(req: Request): Promise<Response> {
       return json({ anuncios: data });
     }
     if (action === "ml_get") { const { token, userId } = await getAccess(); const u = String(body.url ?? "").replace("{uid}", String(userId)); if (!u.startsWith("/")) throw new Error("url inválida"); return json(await mlGet("https://api.mercadolibre.com" + u, token, body.headers ?? {})); }
+    if (action === "concorrencia") return json(await concorrenciaLista(Math.min(Number(body.dias) || 60, 365)));
+    if (action === "concorrencia_item") return json(await concorrenciaItem(String(body.item_id)));
     if (action === "estoque_ml") return json(await estoqueMl(Array.isArray(body.itens) ? body.itens : []));
     // só os pedidos atualizados desde "desde" (com 3 min de folga para gravações em andamento); sem "desde", todos, em páginas
     if (action === "list_desde") {
