@@ -437,6 +437,7 @@ tr.sub.dr{display:table-row}
 .kpis > .kpi .kpi-l::before, .hoje-grid > .kpi .kpi-l::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--af);margin-right:8px;vertical-align:middle;position:relative;top:-1px}
 .kpis > .kpi .kpi-v, .hoje-grid > .kpi .kpi-v{font-weight:600;margin-top:8px}
 .kpis > .kpi .kpi-s, .kpis > .kpi .hint, .hoje-grid > .kpi .hint{color:#6b6b76}
+.an-l{line-height:22px;white-space:nowrap}.an-l+.an-l{margin-top:2px}.an-t{display:inline-block;margin-right:6px;color:var(--muted);font-size:11.5px}
 .sim-tag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#fff4d2;color:#9a6b00;font-size:11px;vertical-align:1px}
 .cat-lista{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
 .cat-op{display:flex;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
@@ -1370,6 +1371,7 @@ function vEstoque() {
     compra: { rot: 'Compra', cel: (i, g) => `<td class="muted">${maisN(fdata(i.dCompra), g, 'dCompra')}</td>`, ord: i => i.dCompra || '' },
     canal: { rot: 'Canal', cel: i => `<td>${canal(i)}</td>`, ord: i => i.vendaFisica ? (VF[i.vendaFisica]?.pessoa || 'Venda física') : 'Mercado Livre' },
   };
+  if (U.tab === 'avenda') colunasPorTipo(COLS);
   const PADRAO = {
     avenda: ['qtd', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'anuncio', 'vfisica', 'validade', 'lote', 'categoria', 'fornecedor', 'nf', 'compra'],
     vendido: ['qtd', 'dvenda', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'canal', 'fornecedor', 'nf', 'lote', 'compra'],
@@ -1397,7 +1399,7 @@ function vEstoque() {
     ${vendidoTab ? select('estoque.mes', U.mes, [['', 'Todos os meses'], ...meses.map(m => [m, nomeMes(m)])], 'Mês da venda') : ''}
     <label class="check"><input type="checkbox" data-bind="estoque.agrupar" ${U.agrupar ? 'checked' : ''}> ${U.tab === 'avenda' ? 'Agrupar por SKU' : 'Agrupar unidades iguais'}</label>
     <span style="margin-left:auto;display:flex;gap:14px;align-items:center">${histLinks}<button class="btn btn-sm btn-soft" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></span></div>
-  ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, marcado como "simulado" na tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. Enquanto estiver simulado, a margem aqui não é a do anúncio.</span><span style="display:flex;gap:8px"><button class="btn btn-sm" data-action="limparSimulacoes">Voltar aos valores do ML</button><button class="btn btn-sm btn-dark" data-action="precosSimuladosML" ${DB.estoque.some(u => u.status === 'avenda' && u.sim?.v) ? '' : 'disabled title="Só o valor de venda vai para o ML (taxa e frete são do ML)"'}>Atualizar preços no Mercado Livre</button></span></div>`; })()}
+  ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, na linha "Simulação" da tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. As linhas Clássico e Premium mostram os valores reais dos anúncios.</span><span style="display:flex;gap:8px"><button class="btn btn-sm" data-action="limparSimulacoes">Voltar aos valores do ML</button><button class="btn btn-sm btn-dark" data-action="precosSimuladosML" ${DB.estoque.some(u => u.status === 'avenda' && u.sim?.v) ? '' : 'disabled title="Só o valor de venda vai para o ML (taxa e frete são do ML)"'}>Atualizar preços no Mercado Livre</button></span></div>`; })()}
   <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, custoRef))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
   <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${rows.join('') || vazioLinha(nCols)}</tbody></table></div>
   ${botaoMais(grupos.length, 'estoque.limite', U.limite)}</div>`;
@@ -2854,11 +2856,37 @@ function cardLembrete() {
 const ANUNCIOS_HORAS = 3;
 /* com promoção ativa, o preço que vale (vendas, taxa, margem) é o da promoção; o preço normal fica em preco_regular */
 const precoAnuncioHtml = a => a.preco_promo != null ? `<span title="Promoção${a.promo_fim ? ' até ' + fdata(a.promo_fim.slice(0, 10)) : ''} · preço normal ${brl(a.preco_regular)}">${brl(a.preco)} <span class="sim-tag" style="background:#fdeaf1;color:#b4245a">promo</span></span>` : brl(a.preco);
+/* o frete do ML muda com o preço, mas o aviso automático do ML só atualiza preço e taxa: o site guarda o frete conferido de cada
+   anúncio (com o preço da hora) e confere de novo quando o preço muda ou a cada 3 dias */
+const FRETE_VALE = 3 * 864e5;
+const lerFretes = () => { try { return JSON.parse(localStorage.getItem('bo_fretes') || '{}'); } catch (_) { return {}; } };
+const freteConferido = (fr, a) => { const c = fr[a.item_id]; return c && c.p === Number(a.preco) && Date.now() - c.em < FRETE_VALE ? c : null; };
+async function conferirFretes() {
+  const fr = lerFretes(), falta = (ML.anuncios || []).filter(a => a.status === 'active' && !freteConferido(fr, a)); let mudou = 0;
+  for (let i = 0; i < falta.length; i += 5) {
+    await Promise.all(falta.slice(i, i + 5).map(async a => {
+      const p = Number(a.preco);
+      try {
+        const r = await mlChamar('ml_get', { url: `/users/{uid}/shipping_options/free?item_id=${a.item_id}` }), v = r?.ok ? r.j?.coverage?.all_country?.list_cost : null;
+        if (v == null || Number.isNaN(Number(v))) return;
+        fr[a.item_id] = { p, f: Number(v), em: Date.now() };
+        if (Number(a.preco) === p && Number(a.frete_custo) !== Number(v)) { a.frete_custo = Number(v); mudou++; }
+      } catch (_) { /* tenta de novo na próxima rodada */ }
+    }));
+  }
+  if (falta.length) try { localStorage.setItem('bo_fretes', JSON.stringify(fr)); } catch (_) { /* sem cache */ }
+  if (mudou) {
+    const ap = aplicarAnuncios(); if (ap.mudou) commit();
+    if (UI.view === 'estoque' && !document.querySelector('.cel-edit')) render();
+  }
+  return mudou;
+}
 function prepararAnuncios(lista) {
-  const agora = new Date().toISOString();
+  const agora = new Date().toISOString(), fr = lerFretes();
   for (const a of lista) {
     a.preco_regular = Number(a.preco);
     if (a.preco_promo != null && (!a.promo_fim || a.promo_fim > agora)) a.preco = Number(a.preco_promo); else a.preco_promo = null;
+    const c = freteConferido(fr, a); if (c) a.frete_custo = c.f;
   }
   return lista;
 }
@@ -2935,6 +2963,37 @@ function margemAnuncio(a, p) {
   const taxa = a.taxa_pct != null ? Number(a.taxa_pct) : DB.config.taxaPadrao, frete = freteEstimado(a, p).v;
   const lucroU = a.preco * (1 - taxa) - frete - custo;
   return { custo, lucro: lucroU, margem: lucroU / a.preco };
+}
+/* Clássico e Premium têm preço, taxa, frete e margem próprios; só o estoque é compartilhado.
+   De cada tipo entra um anúncio ativo por produto (o vendido mais recentemente); kits do mesmo produto ficam de fora. */
+const tipoAnuncio = a => a.tipo === 'gold_pro' ? 'Premium' : 'Clássico';
+function precosPorTipo() {
+  const ult = {}, out = {};
+  for (const o of ML.pedidos || []) for (const it of o.items || []) if (!ult[it.item_id] || o.date_created > ult[it.item_id]) ult[it.item_id] = o.date_created;
+  for (const [pid, as] of Object.entries(mapaAnuncios())) {
+    const ok = as.filter(a => a.status === 'active' && !a.tem_variacoes && multKit(a) === 1).sort((x, y) => (ult[y.item_id] || '').localeCompare(ult[x.item_id] || '') || x.preco - y.preco);
+    const l = ['Clássico', 'Premium'].map(t => ok.find(a => tipoAnuncio(a) === t)).filter(Boolean)
+      .map(a => { const p = anuncioProduto(a), fe = freteEstimado(a, p); return { a, tipo: tipoAnuncio(a), frete: fe.origem === 'sem dados' ? null : fe.v, mg: margemAnuncio(a, p) }; });
+    if (l.length) out[pid] = l;
+  }
+  return out;
+}
+/* Estoque à venda: nas colunas de valores, uma linha para o Clássico e outra para o Premium (e a simulação, quando houver) */
+function colunasPorTipo(COLS) {
+  const T = precosPorTipo(), neg = (v, txt) => v != null && v < 0 ? `<span class="neg">${txt}</span>` : txt;
+  const F = {
+    venda: x => precoAnuncioHtml(x.a), taxa: x => x.a.taxa_pct != null ? pct(x.a.taxa_pct) : '—', frete: x => brl(x.frete),
+    lucro: x => x.mg ? neg(x.mg.lucro, brl(x.mg.lucro)) : '—', margem: x => x.mg ? neg(x.mg.lucro, pct(x.mg.margem)) : '—',
+  };
+  for (const [k, f] of Object.entries(F)) {
+    const cel = COLS[k].cel;
+    COLS[k].cel = (i, g) => {
+      const l = T[i.produto]; if (!l) return cel(i, g);
+      const td = cel(i, g).replace(/ <span class="sim-tag">simulado<\/span>/, ''), fim = td.indexOf('>') + 1, calc = k === 'lucro' || k === 'margem', tag = t => k === 'venda' ? `<span class="an-t">${t}</span>` : '';
+      const sim = i.sim && Object.keys(i.sim).length ? `<div class="an-l">${tag('Simulação')}${calc ? neg(lucro(i), td.slice(fim, -5)) : td.slice(fim, -5)}</div>` : '';
+      return `${calc ? '<td class="num">' : td.slice(0, fim)}${sim}${l.map(x => `<div class="an-l">${tag(x.tipo)}${f(x)}</div>`).join('')}</td>`;
+    };
+  }
 }
 function alvoML(pid) {
   const as = (mapaAnuncios()[pid] || []).filter(a => a.status === 'active' && !a.tem_variacoes); if (!as.length) return null;
@@ -3059,8 +3118,8 @@ function modalAnuncio(itemId) {
   const p = anuncioProduto(a), cx = p ? cotaAnuncio(a) : null, site = cx?.site ?? null, fe = p ? freteEstimado(a, p) : null, mg = p ? margemAnuncio(a, p) : null;
   const grupo = irmaosAnuncio(a), ativo = a.status === 'active', mexe = ativo || a.status === 'paused', sug = !p ? sugestaoTitulo(a.titulo) : null;
   const link = `https://produto.mercadolivre.com.br/${a.item_id.replace('MLB', 'MLB-')}`;
-  const difPreco = new Set(grupo.map(x => Number(x.preco))).size > 1;
-  const blocoGrupo = grupo.length > 1 ? `<div class="info" style="margin-bottom:12px"><b>${grupo.length} anúncios deste produto, ligados</b> (pausar, ativar, valor e estoque valem para todos)<br>${grupo.map(x => `<span class="chip ${x.status === 'active' ? 'c-green' : 'c-orange'}">${x.status === 'active' ? 'Ativo' : 'Inativo'}</span> ${esc((x.titulo || '').slice(0, 58))} · ${brl(x.preco)} · ML ${x.qtd ?? '—'}${x.item_id === a.item_id ? ' <span class="hint">(este)</span>' : ''}`).join('<br>')}${difPreco ? '<br><span class="neg">Os preços estão diferentes entre eles. Use Enviar valor para igualar.</span>' : ''}</div>` : '';
+  const difPreco = ['Clássico', 'Premium'].some(t => new Set(grupo.filter(x => tipoAnuncio(x) === t && multKit(x) === multKit(a)).map(x => Number(x.preco))).size > 1);
+  const blocoGrupo = grupo.length > 1 ? `<div class="info" style="margin-bottom:12px"><b>${grupo.length} anúncios deste produto, ligados</b> (pausar, ativar e estoque valem para todos; o valor é separado para Clássico e Premium)<br>${grupo.map(x => `<span class="chip ${x.status === 'active' ? 'c-green' : 'c-orange'}">${x.status === 'active' ? 'Ativo' : 'Inativo'}</span> <b>${tipoAnuncio(x)}</b> · ${esc((x.titulo || '').slice(0, 58))} · ${brl(x.preco)} · ML ${x.qtd ?? '—'}${x.item_id === a.item_id ? ' <span class="hint">(este)</span>' : ''}`).join('<br>')}${difPreco ? '<br><span class="neg">Há anúncios do mesmo tipo com preços diferentes. Use Enviar valor para igualar.</span>' : ''}</div>` : '';
   const corpo = `<div class="info">${esc(a.titulo)}</div>${blocoGrupo}
     <div class="stat-row">
       <div class="stat"><span>Situação</span><b>${ativo ? 'Ativo' : a.status === 'paused' ? 'Inativo' : esc(a.status || '—')}</b></div>
@@ -3075,7 +3134,7 @@ function modalAnuncio(itemId) {
     ${p ? `<div class="form-grid">${campo('an-qtd', cx.n > 1 ? `Quantidade a enviar (vale para os ${cx.n} anúncios ligados, que usam o mesmo estoque)` : 'Quantidade a enviar ao ML', `<input id="an-qtd" type="number" min="0" value="${cx.cota}">`)}</div>` : ''}
     <p class="hint">${esc(a.item_id)}${a.tipo ? ` · tipo ${esc(a.tipo)}` : ''}${a.frete_gratis ? ' · frete grátis' : ''} · <a href="${link}" target="_blank" rel="noopener">Abrir no Mercado Livre</a></p>`;
   abrirModal({
-    titulo: 'Anúncio do ML', corpo, largura: 700,
+    titulo: `Anúncio do ML · ${tipoAnuncio(a)}`, corpo, largura: 700,
     rodape: `<button class="btn btn-soft" data-action="fecharModal">Fechar</button>${mexe ? `<button class="btn" data-action="mlAnuncioStatus" data-item="${esc(a.item_id)}" data-to="${ativo ? 'paused' : 'active'}">${ic(ativo ? 'pause' : 'play', 16)} ${ativo ? 'Pausar' : 'Ativar'}${grupo.length > 1 ? ` os ${grupo.length}` : ''}</button><button class="btn" data-action="mlEnviarValor" data-item="${esc(a.item_id)}">${ic('cash', 16)} Enviar valor</button>` : ''}${p && mexe ? `<button class="btn btn-dark" data-action="confirmarModal">${ic('box', 16)} Enviar estoque</button>` : ''}`,
     onConfirm: () => {
       const q = parseInt(val('an-qtd'), 10);
@@ -3110,10 +3169,10 @@ function modalColunasEstoque() {
 }
 function modalEnviarValorML(itemId) {
   const a = (ML.anuncios || []).find(x => x.item_id === itemId); if (!a) return;
-  const p = anuncioProduto(a), grupo = irmaosAnuncio(a).filter(x => x.status === 'active' || x.status === 'paused'), n = p ? DB.estoque.filter(u => u.produto === p.id && u.status === 'avenda').length : 0;
+  const p = anuncioProduto(a), grupo = irmaosAnuncio(a).filter(x => (x.status === 'active' || x.status === 'paused') && tipoAnuncio(x) === tipoAnuncio(a) && multKit(x) === multKit(a)), n = p ? DB.estoque.filter(u => u.produto === p.id && u.status === 'avenda').length : 0;
   abrirModal({
-    titulo: 'Enviar valor de venda ao ML', largura: 540,
-    corpo: `<div class="info">${esc(a.titulo)}</div>${grupo.length > 1 ? `<div class="info" style="margin-bottom:12px"><b>${grupo.length} anúncios ligados:</b> o novo valor vale para todos.<br>${grupo.map(x => `${esc((x.titulo || '').slice(0, 56))} · hoje ${brl(x.preco)}`).join('<br>')}</div>` : ''}
+    titulo: `Enviar valor de venda ao ML · ${tipoAnuncio(a)}`, largura: 540,
+    corpo: `<div class="info">${esc(a.titulo)}</div>${grupo.length > 1 ? `<div class="info" style="margin-bottom:12px"><b>${grupo.length} anúncios ${tipoAnuncio(a)} ligados:</b> o novo valor vale para eles.<br>${grupo.map(x => `${esc((x.titulo || '').slice(0, 56))} · hoje ${brl(x.preco)}`).join('<br>')}</div>` : ''}
       <div class="form-grid">${campo('pv-preco', 'Novo valor de venda (R$)', inputNum('pv-preco', a.preco_regular ?? a.preco))}<div class="f"><span class="hint" style="display:block;margin-top:26px">Hoje no ML: <b>${brl(a.preco_regular ?? a.preco)}</b>${a.preco_promo != null ? ` · em promoção por <b>${brl(a.preco_promo)}</b>${a.promo_fim ? ' até ' + fdata(a.promo_fim.slice(0, 10)) : ''} (a promoção é do ML e continua valendo)` : ''}</span></div></div>
       <p class="hint" style="margin:0">Atualiza o preço no Mercado Livre e, ${p ? `nas <b>${n}</b> unidades à venda de <b>${esc(p.nome)}</b>` : 'quando o anúncio estiver vinculado, nas unidades do produto'}, o V. Venda e a taxa (que muda com o preço).</p>`,
     onConfirm: () => {
@@ -3660,6 +3719,7 @@ async function mlPoll() {
         if (mudouAn && ['estoque', 'hoje', 'inicio'].includes(UI.view)) render();
       } catch (_) { /* função ainda sem a ação */ }
     }
+    try { await conferirFretes(); } catch (e) { console.warn('frete dos anúncios', e); }
     try { await autoEstoqueML(); } catch (e) { console.warn('estoque automático', e); }
   } catch (e) { console.warn('poll', e); }
   polling = false;
@@ -4292,7 +4352,7 @@ function modalLote(lote, opc = {}) {
   const okV = !!alvo && igual(i.venda, alvo.venda, 0.005), okT = !!alvo && igual(i.taxa, alvo.taxa, 0.0005), okF = !!alvo && igual(i.frete, alvo.frete, 0.005);
   ALVO_LOTE = alvo;
   const attrSync = ok => trava ? `class="${ok ? 'sync-ok' : ''}" title="${ok ? 'Igual ao anúncio do ML' : 'Diferente do anúncio do ML: fica como simulação até você enviar o valor ao ML'}"` : '';
-  const blocoML = ansP.length ? `<div class="info" style="margin-bottom:12px"><b>Anúncios deste produto no ML</b><br>${ansP.map(a => `<span class="chip ${a.status === 'active' ? 'c-green' : 'c-orange'}">${a.status === 'active' ? 'Ativo' : 'Inativo'}</span> ${esc((a.titulo || '').slice(0, 54))} · ${brl(a.preco)} · taxa ${a.taxa_pct != null ? pct(a.taxa_pct) : '—'} · ML ${a.qtd ?? '—'} <button class="btn-link" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}">abrir</button>`).join('<br>')}${trava ? `<br><span class="sync-leg" style="background:#e8f7ee">verde</span> <span class="muted">= veio do anúncio e está atualizado · </span><span class="sync-leg" style="background:#fff;border:1px solid var(--line)">branco</span> <span class="muted">= não sincronizado. Esses campos ficam bloqueados enquanto houver anúncio ativo. Para vender por outro valor numa venda física, use o V. Venda Física.</span> <button class="btn btn-sm btn-soft" data-action="mlSincronizarAgora">Atualizar do ML agora</button>` : ''}</div>` : '';
+  const blocoML = ansP.length ? `<div class="info" style="margin-bottom:12px"><b>Anúncios deste produto no ML</b><br>${ansP.map(a => `<span class="chip ${a.status === 'active' ? 'c-green' : 'c-orange'}">${a.status === 'active' ? 'Ativo' : 'Inativo'}</span> <b>${tipoAnuncio(a)}</b> · ${esc((a.titulo || '').slice(0, 54))} · ${brl(a.preco)} · taxa ${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}${(m => m ? ` · frete ${brl(freteEstimado(a, P[i.produto]).v)} · lucro <span class="${m.lucro < 0 ? 'neg' : ''}">${brl(m.lucro)} (${pct(m.margem)})</span>` : '')(P[i.produto] && multKit(a) === 1 ? margemAnuncio(a, P[i.produto]) : null)} <button class="btn-link" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}">abrir</button>`).join('<br>')}${trava ? `<br><span class="sync-leg" style="background:#e8f7ee">verde</span> <span class="muted">= veio do anúncio e está atualizado · </span><span class="sync-leg" style="background:#fff;border:1px solid var(--line)">branco</span> <span class="muted">= não sincronizado. Esses campos ficam bloqueados enquanto houver anúncio ativo. Para vender por outro valor numa venda física, use o V. Venda Física.</span> <button class="btn btn-sm btn-soft" data-action="mlSincronizarAgora">Atualizar do ML agora</button>` : ''}</div>` : '';
   const corpo = `${blocoML}<div class="info">${n > 1 ? `As alterações valem para as <b>${n} unidades</b> deste lote.` : 'Editando 1 unidade.'}</div>
   <div class="form-grid">${campo('ml-prod', 'Produto', `<input id="ml-prod" list="dl-ml" value="${esc(P[i.produto] ? labelProduto(P[i.produto]) : '')}" autocomplete="off">${datalistProdutos('dl-ml', false)}`, 'full')}</div>
   <div class="form-grid">
