@@ -703,11 +703,14 @@ function custoRef(u) {
   const c = !u.produto ? null : (u.status === 'vendido' && u.dVenda) ? (custoNaData(u.produto, u.dVenda) ?? custoMedio(u.produto)) : custoMedio(u.produto);
   return c ?? u.custo ?? null;
 }
+/* imposto estimado (Simples, alíquota do mês) descontado do lucro PREVISTO das unidades à venda e dos anúncios.
+   Nas vendidas não entra aqui: o DRE já desconta o imposto numa linha própria. */
+const impostoVenda = () => impostoPctMes(hojeISO().slice(0, 7)) / 100;
 function lucro(i) {
   const c = custoRef(i);
   if (i.venda == null && c == null) return null;
   const v = i.venda || 0;
-  return v - v * (i.taxa || 0) - (i.frete || 0) - (c || 0);
+  return v - v * (i.taxa || 0) - (i.frete || 0) - (c || 0) - (i.status === 'avenda' ? v * impostoVenda() : 0);
 }
 function margem(i) { const l = lucro(i); return i.venda ? l / i.venda : null; }
 function statusPgto(pago, venda) {
@@ -1400,7 +1403,7 @@ function vEstoque() {
     <label class="check"><input type="checkbox" data-bind="estoque.agrupar" ${U.agrupar ? 'checked' : ''}> ${U.tab === 'avenda' ? 'Agrupar por SKU' : 'Agrupar unidades iguais'}</label>
     <span style="margin-left:auto;display:flex;gap:14px;align-items:center">${histLinks}<button class="btn btn-sm btn-soft" data-action="estoqueColunas" title="Escolher quais colunas aparecem" aria-label="Personalizar colunas">${ic('sliders', 16)} Colunas</button></span></div>
   ${(() => { if (U.tab !== 'avenda') return ''; const ps = [...new Set(DB.estoque.filter(u => u.status === 'avenda' && u.sim && Object.keys(u.sim).length).map(u => u.produto))]; if (!ps.length) return ''; return `<div class="info" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${plural(ps.length, 'produto tem', 'produtos têm')} valor simulado à mão</b> (preço, taxa ou frete diferente do anúncio do ML, na linha "Simulação" da tabela): ${ps.map(id => esc(P[id]?.nome || '')).join(', ')}. As linhas Clássico e Premium mostram os valores reais dos anúncios.</span><span style="display:flex;gap:8px"><button class="btn btn-sm" data-action="limparSimulacoes">Voltar aos valores do ML</button><button class="btn btn-sm btn-dark" data-action="precosSimuladosML" ${DB.estoque.some(u => u.status === 'avenda' && u.sim?.v) ? '' : 'disabled title="Só o valor de venda vai para o ML (taxa e frete são do ML)"'}>Atualizar preços no Mercado Livre</button></span></div>`; })()}
-  <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, custoRef))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b></span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
+  <div class="summary"><span><b>${itens.length.toLocaleString('pt-BR')}</b> unidades</span><span>Custo <b>${brl(sum(itens, custoRef))}</b></span><span>${vendidoTab ? 'Faturamento' : 'Valor de venda'} <b>${brl(sum(itens, i => i.venda))}</b></span><span>${vendidoTab ? 'Lucro' : 'Lucro previsto'} <b>${brl(sum(itens, lucro))}</b>${U.tab === 'avenda' && impostoVenda() ? ` <span class="hint" title="Lucro e margem já descontam o imposto estimado. A alíquota de cada mês é a do DRE.">já com imposto de ${fmtIn(impostoVenda() * 100)}%</span>` : ''}</span><span class="mg-metas" title="Linha vermelha clarinha: margem abaixo da mínima. Linha verde clarinha: margem na meta ou acima. No meio fica em branco."><i class="mg-bola baixa"></i>Margem mínima <input type="number" class="mg-in" data-mg="margemMin" min="0" max="100" step="0.5" value="${+(metasMargem().min * 100).toFixed(1)}">% <i class="mg-bola meta"></i>Meta <input type="number" class="mg-in" data-mg="margemMeta" min="0" max="100" step="0.5" value="${+(metasMargem().meta * 100).toFixed(1)}">%</span></div>
   <div class="table-wrap"><table><thead><tr>${thead}</tr></thead><tbody>${rows.join('') || vazioLinha(nCols)}</tbody></table></div>
   ${botaoMais(grupos.length, 'estoque.limite', U.limite)}</div>`;
 }
@@ -2961,7 +2964,7 @@ function freteEstimado(a, p) {
 function margemAnuncio(a, p) {
   const custo = custoMedio(p.id); if (custo == null || !a.preco) return null;
   const taxa = a.taxa_pct != null ? Number(a.taxa_pct) : DB.config.taxaPadrao, frete = freteEstimado(a, p).v;
-  const lucroU = a.preco * (1 - taxa) - frete - custo;
+  const lucroU = a.preco * (1 - taxa - impostoVenda()) - frete - custo;
   return { custo, lucro: lucroU, margem: lucroU / a.preco };
 }
 /* Clássico e Premium têm preço, taxa, frete e margem próprios; só o estoque é compartilhado.
@@ -3105,7 +3108,7 @@ function cardAnuncios() {
       ${linhas.length ? linhas.map(l => { const a = l.a, mexe = a.status === 'active' || a.status === 'paused', ativo = a.status === 'active';
         return `<tr class="clic" data-action="mlAbrirAnuncio" data-item="${esc(a.item_id)}"><td class="num muted">${l.p?.sku ?? '—'}</td><td>${esc(a.titulo || '')}<div class="hint">${a.tipo === 'gold_pro' ? 'Premium' : 'Clássico'} · ${esc(a.item_id)}</div></td><td>${l.p ? esc(l.p.nome) : '<span class="chip c-orange">sem vínculo</span>'}</td><td>${chipSt(a.status)}</td><td class="num">${precoAnuncioHtml(a)}</td><td class="num">${a.taxa_pct != null ? pct(a.taxa_pct) : '—'}</td><td class="num">${a.frete_custo != null ? brl(a.frete_custo) : '—'}</td><td class="num">${l.mg ? brl(l.mg.custo) : '—'}</td><td class="num ${l.mg && l.mg.lucro < 0 ? 'neg' : ''}" title="${l.mg ? 'Lucro estimado por unidade: ' + brl(l.mg.lucro) : ''}">${l.mg ? pct(l.mg.margem) : '—'}</td><td class="num">${a.qtd ?? '—'}</td><td class="num ${diverge(l) ? 'neg' : ''}" title="${l.c && l.c.n > 1 ? 'Estoque compartilhado: os ' + l.c.n + ' anúncios ligados puxam do mesmo estoque' : ''}">${l.c ? l.site : '—'}</td>
         <td class="nw">${mexe ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlAnuncioStatus" data-item="${esc(a.item_id)}" data-to="${ativo ? 'paused' : 'active'}" title="${ativo ? 'Pausar' : 'Ativar'}${l.c && l.c.n > 1 ? ' os anúncios ligados deste produto' : ' anúncio'}" aria-label="${ativo ? 'Pausar anúncio' : 'Ativar anúncio'}" ${off}>${ic(ativo ? 'pause' : 'play', 18)}</button> ` : ''}${l.p && mexe ? `${DB.config.mlEstoqueAuto === false ? `<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarUm" data-item="${esc(a.item_id)}" title="Enviar estoque ao ML" aria-label="Enviar estoque ao ML" ${off}>${ic('box', 18)}</button> ` : ''}<button class="ghost-ic" style="display:inline-grid;color:var(--text)" data-action="mlEnviarValor" data-item="${esc(a.item_id)}" title="Enviar valor de venda ao ML" aria-label="Enviar valor de venda ao ML" ${off}>${ic('cash', 18)}</button>` : ''}</td></tr>`; }).join('') : vazioLinha(12, 'Nenhum anúncio neste filtro.')}
-      </tbody></table></div><p class="hint" style="margin-top:6px">${plural(cont.ativos, 'anúncio ativo', 'anúncios ativos')} e ${cont.pausados} pausado(s). Clique numa linha para ver os detalhes. Preço (com promoção), taxa e frete vêm do ML e atualizam sozinhos. Anúncios do mesmo produto usam o mesmo estoque.</p>`;
+      </tbody></table></div><p class="hint" style="margin-top:6px">${plural(cont.ativos, 'anúncio ativo', 'anúncios ativos')} e ${cont.pausados} pausado(s). Clique numa linha para ver os detalhes. Preço (com promoção), taxa e frete vêm do ML e atualizam sozinhos. A margem já desconta o imposto estimado de ${fmtIn(impostoVenda() * 100)}%. Anúncios do mesmo produto usam o mesmo estoque.</p>`;
   return `<div class="card side-card" style="grid-column:1/-1"><div class="side-head"><h2>Anúncios do ML e estoque</h2></div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div class="auto-est"><label class="check" title="Com o site aberto, a cada minuto o estoque dos anúncios ativos segue o do site"><input type="checkbox" data-cfg-auto="1" ${DB.config.mlEstoqueAuto === false ? '' : 'checked'}> Estoque automático</label><span class="hint">reserva</span><input type="number" class="mg-in" data-mg-reserva="1" min="0" max="99" value="${Math.max(0, Math.floor(+DB.config.mlReserva || 0))}" title="Unidades que ficam fora do ML (para vendas físicas)"><button class="btn-link" data-action="mlLogEstoque">${esc(ML.autoEstoqueMsg || ((DB.config.mlEstoqueLog || [])[0] ? `Último envio automático: ${fdata(DB.config.mlEstoqueLog[0].d.slice(0, 10))} ${hhmm(DB.config.mlEstoqueLog[0].d)}` : 'Nenhum envio automático ainda'))} · ver histórico</button>${DB.config.mlEstoqueAuto === false ? `<button class="btn btn-sm btn-dark" data-action="mlEnviarEstoque" ${ML.anuncios?.length && !ML.ocupado ? '' : 'disabled'}>Enviar estoque agora...</button>` : ''}<button class="btn-link" data-action="mlAnuncios" ${off} title="Os anúncios atualizam sozinhos a cada poucos minutos">${ML.anuncios?.length ? `atualizado ${hhmm(ML.anuncios.reduce((m, a) => (a.atualizado > m ? a.atualizado : m), ''))}` : 'carregar'} · atualizar agora</button></div>
@@ -4338,7 +4341,7 @@ function atualizarLucroLote() {
   const el = document.getElementById('ml-lucro'); if (!el) return;
   const [custo, venda, taxa, frete] = ['ml-custo', 'ml-venda', 'ml-taxa', 'ml-frete'].map(id => parseNum(val(id)));
   const ok = [custo, venda, taxa, frete].every(x => !Number.isNaN(x)) && venda;
-  const i = ok ? { custo, venda, taxa: (taxa || 0) / 100, frete } : null, l = i ? lucro(i) : null;
+  const i = ok ? { custo, venda, taxa: (taxa || 0) / 100, frete, status: val('ml-status') } : null, l = i ? lucro(i) : null;
   el.innerHTML = l == null ? 'Preencha custo e V. Venda para ver o lucro.' : `Lucro por unidade: <b class="${l < 0 ? 'neg' : ''}">${brl(l)}</b> · margem <b class="${l < 0 ? 'neg' : ''}">${pct(margem(i))}</b>`;
   if (ALVO_LOTE) for (const [id, v, tol, alvoV] of [['ml-venda', venda, 0.005, ALVO_LOTE.venda], ['ml-taxa', Number.isNaN(taxa) || taxa == null ? null : taxa / 100, 0.0005, ALVO_LOTE.taxa], ['ml-frete', frete, 0.005, ALVO_LOTE.frete]]) { const f = document.getElementById(id); if (f) f.classList.toggle('sync-ok', alvoV != null && v != null && Math.abs(v - alvoV) <= tol); }
 }
@@ -4428,11 +4431,11 @@ function linhaCompra(p = null) {
   <td style="text-align:center"><input type="checkbox" class="mc-bonif" title="Bonificação: veio na nota, mas não foi cobrado. O custo vira R$ 0" aria-label="Bonificação"></td>
   <td><button class="ghost-ic" data-action="removerLinha" aria-label="Remover linha">${ic('x', 16)}</button></td></tr>`;
 }
-/* margem da linha = venda − taxa ML − frete − custo (mesma fórmula do lucro das vendas) */
+/* margem da linha = venda − taxa ML − frete − custo − imposto estimado (mesma fórmula do estoque à venda) */
 function atualizarMargemCompra(tr) {
   const [custo, venda, taxa, frete] = ['.mc-custo', '.mc-venda', '.mc-taxa', '.mc-frete'].map(c => parseNum(tr.querySelector(c).value));
   const ok = [custo, venda, taxa, frete].every(x => !Number.isNaN(x)) && venda;
-  const i = ok ? { custo, venda, taxa: (taxa || 0) / 100, frete } : null;
+  const i = ok ? { custo, venda, taxa: (taxa || 0) / 100, frete, status: 'avenda' } : null;
   const l = i ? lucro(i) : null;
   const marca = (cls, txt) => { const td = tr.querySelector(cls); td.textContent = txt; td.className = `num ${cls.slice(1)} ${l == null ? 'faint' : l < 0 ? 'neg' : ''}`; };
   marca('.mc-mrs', l == null ? '—' : brl(l));
