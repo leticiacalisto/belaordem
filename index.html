@@ -2864,7 +2864,9 @@ const precoAnuncioHtml = a => a.preco_promo != null ? `<span title="Promoção${
 const FRETE_VALE = 3 * 864e5;
 const lerFretes = () => { try { return JSON.parse(localStorage.getItem('bo_fretes') || '{}'); } catch (_) { return {}; } };
 const freteConferido = (fr, a) => { const c = fr[a.item_id]; return c && c.p === Number(a.preco) && Date.now() - c.em < FRETE_VALE ? c : null; };
-async function conferirFretes() {
+let conferindoFretes = null;   // uma conferência por vez
+function conferirFretes() { return conferindoFretes ||= conferirFretesJa().finally(() => { conferindoFretes = null; }); }
+async function conferirFretesJa() {
   const fr = lerFretes(), falta = (ML.anuncios || []).filter(a => a.status === 'active' && !freteConferido(fr, a)); let mudou = 0;
   for (let i = 0; i < falta.length; i += 5) {
     await Promise.all(falta.slice(i, i + 5).map(async a => {
@@ -2873,13 +2875,14 @@ async function conferirFretes() {
         const r = await mlChamar('ml_get', { url: `/users/{uid}/shipping_options/free?item_id=${a.item_id}` }), v = r?.ok ? r.j?.coverage?.all_country?.list_cost : null;
         if (v == null || Number.isNaN(Number(v))) return;
         fr[a.item_id] = { p, f: Number(v), em: Date.now() };
-        if (Number(a.preco) === p && Number(a.frete_custo) !== Number(v)) { a.frete_custo = Number(v); mudou++; }
       } catch (_) { /* tenta de novo na próxima rodada */ }
     }));
   }
   if (falta.length) try { localStorage.setItem('bo_fretes', JSON.stringify(fr)); } catch (_) { /* sem cache */ }
+  // aplica na lista atual (ela pode ter sido recarregada durante a conferência)
+  for (const a of ML.anuncios || []) { const c = freteConferido(fr, a); if (c && (a.frete_custo == null || Number(a.frete_custo) !== c.f)) { a.frete_custo = c.f; mudou++; } }
   if (mudou) {
-    const ap = aplicarAnuncios(); if (ap.mudou) commit();
+    if (ML.pedidos && !nuvemBloqueada) { const ap = aplicarAnuncios(); if (ap.mudou) commit(); }
     if (UI.view === 'estoque' && !document.querySelector('.cel-edit')) render();
   }
   return mudou;
@@ -2899,6 +2902,7 @@ async function mlCarregarAnuncios(forcar = false) {
   if (forcar || !ult || Date.now() - Date.parse(ult) > ANUNCIOS_HORAS * 36e5) {
     await mlChamar('anuncios'); r = await mlChamar('anuncios_list'); ML.anuncios = prepararAnuncios(r.anuncios || []);
   }
+  conferirFretes().catch(e => console.warn('frete dos anúncios', e));   // sem esperar a rodada automática
   return ML.anuncios;
 }
 /* anúncios do ML de cada produto (ativos e pausados) */
@@ -3710,10 +3714,11 @@ async function mlPoll() {
       recalcPendencias();
       if (['hoje', 'estoque', 'produtos', 'inicio'].includes(UI.view)) render();
     }
-    if (!ML.pollEm || Date.now() - ML.pollEm > 300000) {
+    if (!ML.pollEm || Date.now() - ML.pollEm > 80000) {   // preço mudado direto no ML aparece aqui em até 1 min e meio
       ML.pollEm = Date.now();
+      const verPend = !ML.pendEm || Date.now() - ML.pendEm > 300000; if (verPend) ML.pendEm = Date.now();
       try {
-        const [rl, rp] = await Promise.all([mlChamar('anuncios_list'), mlChamar('pendencias_ml').catch(() => null)]);
+        const [rl, rp] = await Promise.all([mlChamar('anuncios_list'), verPend ? mlChamar('pendencias_ml').catch(() => null) : null]);
         const novo = prepararAnuncios(rl.anuncios || []), chave = x => (x || []).map(a => `${a.item_id}|${a.preco}|${a.qtd}|${a.status}|${a.taxa_pct}|${a.frete_custo}`).join(';');
         const mudouAn = chave(novo) !== chave(ML.anuncios);
         if (mudouAn) { ML.anuncios = novo; const ap = aplicarAnuncios(); if (ap.mudou) commit(); }
