@@ -1362,6 +1362,7 @@ function vEstoque() {
     venda: { rot: 'V. Venda', num: true, cel: i => `<td data-edit="venda"${sincML(i) && !i.sim?.v ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.v ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.venda)}${i.sim?.v ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.venda ?? -1 },
     taxa: { rot: 'Taxa ML', num: true, cel: i => `<td data-edit="taxa"${sincML(i) && !i.sim?.t ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.t ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${pct(i.taxa)}${i.sim?.t ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.taxa ?? -1 },
     frete: { rot: 'Frete', num: true, cel: i => `<td data-edit="frete"${sincML(i) && !i.sim?.f ? ' class="num sync-ml" title="Vem do anúncio do ML e atualiza sozinho. Duplo clique para simular outro valor"' : ` class="num" title="${i.sim?.f ? 'Valor simulado, diferente do ML. ' : ''}Duplo clique para editar"`}>${brl(i.frete)}${i.sim?.f ? ' <span class="sim-tag">simulado</span>' : ''}</td>`, ord: i => i.frete ?? -1 },
+    imposto: { rot: 'Imposto', num: true, cel: i => `<td class="num" title="Imposto estimado do mês (alíquota do DRE), já descontado do lucro e da margem">${i.status === 'avenda' && i.venda != null ? brl(i.venda * impostoVenda()) : '—'}</td>`, ord: i => i.status === 'avenda' ? i.venda ?? -1 : -1 },
     lucro: { rot: 'Lucro', num: true, cel: i => tdLucro(i), ord: i => lucro(i) ?? -1e9 },
     margem: { rot: 'Margem', num: true, cel: i => `<td class="num">${pct(margem(i))}</td>`, ord: i => margem(i) ?? -9 },
     anuncio: { rot: 'Anúncio ML', cel: i => `<td>${celAnuncio(i.produto)}</td>`, ord: i => rankAn(i.produto) },
@@ -1376,12 +1377,19 @@ function vEstoque() {
   };
   if (U.tab === 'avenda') colunasPorTipo(COLS);
   const PADRAO = {
-    avenda: ['qtd', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'anuncio', 'vfisica', 'validade', 'lote', 'categoria', 'fornecedor', 'nf', 'compra'],
+    avenda: ['qtd', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'imposto', 'lucro', 'margem', 'anuncio', 'vfisica', 'validade', 'lote', 'categoria', 'fornecedor', 'nf', 'compra'],
     vendido: ['qtd', 'dvenda', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'canal', 'fornecedor', 'nf', 'lote', 'compra'],
     geral: ['qtd', 'status', 'sku', 'produto', 'fornecedor', 'custo', 'venda', 'nf', 'compra', 'validade', 'lote', 'dvenda'],
   };
   PADRAO.separado = PADRAO.vendido;
   const prefs = (() => { try { return JSON.parse(localStorage.getItem('bo_cols_estoque') || '{}'); } catch (_) { return {}; } })();
+  // coluna nova: entra uma vez em quem já tinha escolhido as colunas da aba; depois vale a escolha da pessoa
+  try {
+    if (!localStorage.getItem('bo_col_imposto')) {
+      if (prefs.avenda && !prefs.avenda.includes('imposto')) { prefs.avenda.push('imposto'); localStorage.setItem('bo_cols_estoque', JSON.stringify(prefs)); }
+      localStorage.setItem('bo_col_imposto', '1');
+    }
+  } catch (_) { /* sem cache */ }
   const cols = Object.keys(COLS).filter(k => (prefs[U.tab] || PADRAO[U.tab] || PADRAO.avenda).includes(k));
   const ord = U.ord?.[U.tab];
   if (ord && COLS[ord.col]) grupos.sort((a, b) => { const x = COLS[ord.col].ord(a.it, a), y = COLS[ord.col].ord(b.it, b); const c = typeof x === 'string' ? x.localeCompare(y, 'pt-BR') : x - y; return ord.dir === 'desc' ? -c : c; });
@@ -2989,7 +2997,7 @@ function precosPorTipo() {
 function colunasPorTipo(COLS) {
   const T = precosPorTipo(), neg = (v, txt) => v != null && v < 0 ? `<span class="neg">${txt}</span>` : txt;
   const F = {
-    venda: x => precoAnuncioHtml(x.a), taxa: x => x.a.taxa_pct != null ? pct(x.a.taxa_pct) : '—', frete: x => brl(x.frete),
+    venda: x => precoAnuncioHtml(x.a), taxa: x => x.a.taxa_pct != null ? pct(x.a.taxa_pct) : '—', frete: x => brl(x.frete), imposto: x => brl(Number(x.a.preco) * impostoVenda()),
     lucro: x => x.mg ? neg(x.mg.lucro, brl(x.mg.lucro)) : '—', margem: x => x.mg ? neg(x.mg.lucro, pct(x.mg.margem)) : '—',
   };
   for (const [k, f] of Object.entries(F)) {
@@ -3151,9 +3159,9 @@ function modalAnuncio(itemId) {
     },
   });
 }
-const NOMES_COLS = { qtd: 'Qtd', dvenda: 'Data da venda', status: 'Status', sku: 'SKU', produto: 'Produto', custo: 'Custo', venda: 'V. Venda', taxa: 'Taxa ML', frete: 'Frete', lucro: 'Lucro', margem: 'Margem', anuncio: 'Anúncio ML', vfisica: 'V. Venda Física', validade: 'Validade', lote: 'Lote', categoria: 'Categoria', fornecedor: 'Fornecedor', nf: 'NF', compra: 'Data da compra', canal: 'Canal' };
+const NOMES_COLS = { qtd: 'Qtd', dvenda: 'Data da venda', status: 'Status', sku: 'SKU', produto: 'Produto', custo: 'Custo', venda: 'V. Venda', taxa: 'Taxa ML', frete: 'Frete', imposto: 'Imposto', lucro: 'Lucro', margem: 'Margem', anuncio: 'Anúncio ML', vfisica: 'V. Venda Física', validade: 'Validade', lote: 'Lote', categoria: 'Categoria', fornecedor: 'Fornecedor', nf: 'NF', compra: 'Data da compra', canal: 'Canal' };
 const COLS_PADRAO = {
-  avenda: ['qtd', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'anuncio', 'vfisica', 'validade', 'lote', 'categoria', 'fornecedor', 'nf', 'compra'],
+  avenda: ['qtd', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'imposto', 'lucro', 'margem', 'anuncio', 'vfisica', 'validade', 'lote', 'categoria', 'fornecedor', 'nf', 'compra'],
   vendido: ['qtd', 'dvenda', 'sku', 'produto', 'custo', 'venda', 'taxa', 'frete', 'lucro', 'margem', 'canal', 'fornecedor', 'nf', 'lote', 'compra'],
   geral: ['qtd', 'status', 'sku', 'produto', 'fornecedor', 'custo', 'venda', 'nf', 'compra', 'validade', 'lote', 'dvenda'],
 };
@@ -3164,7 +3172,7 @@ function modalColunasEstoque() {
   abrirModal({
     titulo: 'Colunas da tabela', largura: 520,
     corpo: `<p class="muted" style="margin:0 0 12px">Marque o que você quer ver nesta aba. Clique no nome da coluna na tabela para ordenar. A escolha fica salva neste aparelho.</p>
-      <div class="chips" style="gap:8px">${Object.entries(NOMES_COLS).map(([k, n]) => `<label class="check" style="background:#f6f6f9;padding:6px 10px;border-radius:8px"><input type="checkbox" class="cl-ck" value="${k}" ${atual.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>`,
+      <div class="chips" style="gap:8px">${Object.entries(NOMES_COLS).filter(([k]) => k !== 'imposto' || tab === 'avenda').map(([k, n]) => `<label class="check" style="background:#f6f6f9;padding:6px 10px;border-radius:8px"><input type="checkbox" class="cl-ck" value="${k}" ${atual.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>`,
     rodape: `<button class="btn btn-sm btn-soft left" data-action="estoqueColunasPadrao">Restaurar padrão</button><button class="btn btn-soft" data-action="fecharModal">Cancelar</button><button class="btn btn-dark" data-action="confirmarModal">Aplicar</button>`,
     onConfirm: () => {
       const ks = $$('.cl-ck:checked').map(x => x.value);
